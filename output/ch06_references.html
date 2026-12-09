@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 6. Ссылки и сложные структуры данных</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch06">Глава 6. Ссылки и сложные структуры данных</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Значения хеша и элементы массива в Perl могут быть только скалярами. Чтобы хранить «список внутри хеша» или «хеш внутри массива», используют <strong>ссылки</strong> — скаляры, которые указывают на целый массив, хеш, подпрограмму или другой скаляр. Ссылка компактна, однозначна и позволяет строить многоуровневые структуры: массивы массивов, хеши массивов, массивы хешей, хеши хешей.</p>
+<p>Достаточно запомнить четыре правила. <strong>Создание:</strong> <code>\@array</code>/<code>\%hash</code> берут ссылку на именованную переменную, а <code>[ ... ]</code>/<code>{ ... }</code> создают анонимный массив/хеш и возвращают ссылку на него. <strong>Использование:</strong> подставляйте <code>@{$ref}</code> или <code>%{$ref}</code> вместо имени массива/хеша; для одного элемента пишите <code>$ref-&gt;[i]</code> или <code>$ref-&gt;{key}</code>, а между двумя индексами стрелку можно опускать: <code>$a[1][2]</code>.</p>
+<p>Ключевые ловушки: <code>$aref[3]</code> — это элемент массива <code>@aref</code>, а не то, на что указывает <code>$aref</code>; присваивание ссылки не копирует данные; <code>ref()</code> различает типы; символические ссылки опасны и запрещаются <code>use strict 'refs'</code>; циклические структуры требуют <code>weaken</code>.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Зачем нужны сложные структуры</h3>
+<p>Одна из важнейших возможностей Perl 5 — управление сложными структурами: многомерными массивами и вложенными хешами. Для этого в язык введены <em>ссылки</em>. Типичная задача: есть файл «город, страна», и нужно вывести страны с алфавитным списком городов:</p>
+<pre><code>Chicago, USA
+Frankfurt, Germany
+Berlin, Germany
+Washington, USA
+Helsinki, Finland
+New York, USA
+
+# требуется:
+Finland: Helsinki.
+Germany: Berlin, Frankfurt.
+USA:  Chicago, New York, Washington.</code></pre>
+<p>Естественное решение — хеш, ключи которого — страны, а значения — списки городов. Но значения хеша обязаны быть скалярами, поэтому вместо списка хранят <em>ссылку</em> на массив городов. Без ссылок пришлось бы склеивать города в строку, а при выводе разбирать её обратно — громоздко и чревато ошибками.</p>
+
+<h3>Что такое ссылка</h3>
+<p>Ссылка — скалярное значение, которое <em>ссылается</em> на целый массив, хеш или почти на что угодно. Имена — одна из разновидностей ссылок, уже вам знакомых. Подобно тому как для указания на человека достаточно строки «Ada Lovelace», а не описания всех его клеток, для указания на массив достаточно компактной ссылки. Ссылки Perl — внутренние имена массивов и хешей: они однозначны, всегда указывают ровно на один объект, и по ссылке можно восстановить весь объект. Ссылка остаётся простым компактным скаляром.</p>
+
+<h3>Создание ссылок</h3>
+<h4>Правило 1: обратная косая черта</h4>
+<p>Если поставить <code>\</code> перед переменной, получится ссылка на неё:</p>
+<pre><code>my @array = (1, 2, 3);
+my %hash  = (a =&gt; 1, b =&gt; 2);
+
+my $aref = \@array;   # ссылка на @array
+my $href = \%hash;    # ссылка на %hash
+
+my $xy = $aref;       # копия ссылки
+my @p;
+$p[3] = $href;        # ссылка может храниться в массиве
+my $z = $p[3];</code></pre>
+<p>Ссылку можно копировать и хранить как любое скалярное значение.</p>
+
+<h4>Правило 2: анонимные массивы и хеши</h4>
+<p><code>[ ITEMS ]</code> создаёт новый анонимный массив и возвращает ссылку на него; <code>{ ITEMS }</code> — новый анонимный хеш:</p>
+<pre><code>my $aref = [ 1, "foo", undef, 13 ];
+my $href = { APR =&gt; 4, AUG =&gt; 8 };
+
+# это:
+my $aref = [ 1, 2, 3 ];
+# делает то же, что:
+my @array = (1, 2, 3);
+my $aref = \@array;
+# но не создаёт лишнюю переменную @array
+
+my $empty_arr = [];   # пустой анонимный массив
+my $empty_hash = {};  # пустой анонимный хеш</code></pre>
+
+<h3>Использование ссылок</h3>
+<h4>Правило 1: подстановка вместо имени</h4>
+<p>Ссылку на массив можно использовать в фигурных скобках вместо имени массива: <code>@{$aref}</code> вместо <code>@array</code>. Для хеша — <code>%{$href}</code> вместо <code>%hash</code>.</p>
+<table class="cookbook-table">
+<tr><th>Именованная переменная</th><th>Через ссылку</th><th>Смысл</th></tr>
+<tr><td><code>@a</code></td><td><code>@{$aref}</code></td><td>весь массив</td></tr>
+<tr><td><code>reverse @a</code></td><td><code>reverse @{$aref}</code></td><td>перевёрнутый массив</td></tr>
+<tr><td><code>$a[3]</code></td><td><code>${$aref}[3]</code></td><td>элемент массива</td></tr>
+<tr><td><code>$a[3] = 17</code></td><td><code>${$aref}[3] = 17</code></td><td>присваивание элемента</td></tr>
+<tr><td><code>%h</code></td><td><code>%{$href}</code></td><td>весь хеш</td></tr>
+<tr><td><code>keys %h</code></td><td><code>keys %{$href}</code></td><td>ключи хеша</td></tr>
+<tr><td><code>$h{'red'}</code></td><td><code>${$href}{'red'}</code></td><td>элемент хеша</td></tr>
+</table>
+<p>Общий приём: напишите код, который делал бы нужное с обычным массивом или хешем, а затем замените имя на <code>{$reference}</code>. Например, цикл по массиву:</p>
+<pre><code>for my $element (@array) { ... }
+# заменяем @array на @{$aref}:
+for my $element (@{$aref}) { ... }
+
+for my $key (keys %hash) {
+    print "$key =&gt; $hash{$key}\n";
+}
+# заменяем %hash на %{$href}:
+for my $key (keys %{$href}) {
+    print "$key =&gt; ${$href}{$key}\n";
+}</code></pre>
+<p>Если внутри скобок стоит атомарная скалярная переменная вроде <code>$aref</code>, фигурные скобки можно опускать: <code>@$aref</code> = <code>@{$aref}</code>, <code>$$aref[1]</code> = <code>${$aref}[1]</code>. Новичкам лучше всегда писать скобки.</p>
+
+<h4>Правило 2: стрелка для одного элемента</h4>
+<p>Запись <code>${$aref}[3]</code> читается тяжело, поэтому есть сокращение <code>$aref-&gt;[3]</code>. Аналогично <code>${$href}{red}</code> сокращается до <code>$href-&gt;{red}</code>.</p>
+<pre><code>my $aref = [10, 20, 30, 40];
+print $aref-&gt;[2], "\n";    # 30
+
+my $href = { red =&gt; "#f00", green =&gt; "#0f0" };
+print $href-&gt;{red}, "\n";  # #f00</code></pre>
+<p>Не путайте <code>$aref-&gt;[3]</code> с <code>$aref[3]</code>: второе — четвёртый элемент совершенно другого массива <code>@aref</code>. <code>$aref</code> и <code>@aref</code> не связаны, как <code>$item</code> и <code>@item</code>. Если забыть <code>-&gt;</code>, программа обратится к «не тому» массиву или хешу и выдаст странные результаты.</p>
+
+<h4>Правило стрелки между индексами</h4>
+<p>Между двумя индексами стрелку можно опускать: <code>$a[1]-&gt;[2]</code> и <code>$a[1][2]</code> — одно и то же. Это позволяет писать многомерные массивы почти как в C:</p>
+<pre><code>my @a = (
+    [1, 2, 3],
+    [4, 5, 6],
+    [7, 8, 9],
+);
+print $a[1][2], "\n";   # 6
+$a[0][1] = 20;
+print $a[0][1], "\n";   # 20</code></pre>
+<p>Без стрелок пришлось бы писать <code>${${$x[2]}[3]}[5]</code>; со стрелками — <code>$x[2][3][5]</code>.</p>
+
+<h3>Пример: хеш массивов и автовивификация</h3>
+<p>Вернёмся к задаче «город — страна». Структура: <code>%table</code>, ключи — страны, значения — ссылки на массивы городов.</p>
+<pre><code>my %table;
+
+while (&lt;&gt;) {
+    chomp;
+    my ($city, $country) = split /, /;
+    push @{$table{$country}}, $city;
+}
+
+for my $country (sort keys %table) {
+    print "$country: ";
+    my @cities = @{$table{$country}};
+    print join ', ', sort @cities;
+    print ".\n";
+}</code></pre>
+<p>Строка <code>push @{$table{$country}}, $city;</code> работает даже для ещё не встречавшейся страны. Perl видит, что вы хотите положить элемент в массив, которого нет, и автоматически создаёт новый пустой анонимный массив, устанавливает ссылку в хеш и добавляет город. Это называется <strong>автовивификацией</strong> (autovivification) — «оживление» структур по мере необходимости. Поэтому отдельная строка <code>$table{$country} = [] unless exists $table{$country};</code> не нужна.</p>
+
+<h3>Основные виды структур</h3>
+<h4>Массив массивов</h4>
+<pre><code># объявление
+my @AoA = (
+    [ "fred", "barney" ],
+    [ "george", "jane", "elroy" ],
+    [ "homer", "marge", "bart" ],
+);
+
+# генерация
+my @AoA;
+for my $i (0 .. 2) {
+    for my $j (0 .. 2) {
+        $AoA[$i][$j] = $i + $j;
+    }
+}
+
+# доступ и печать
+for my $row (@AoA) {
+    print join(", ", @$row), "\n";
+}
+print $AoA[1][2], "\n";   # elroy</code></pre>
+
+<h4>Хеш массивов</h4>
+<pre><code># объявление
+my %HoA = (
+    flintstones =&gt; [ "fred", "barney" ],
+    jetsons     =&gt; [ "george", "jane", "elroy" ],
+    simpsons    =&gt; [ "homer", "marge", "bart" ],
+);
+
+# генерация из файла
+my %HoA;
+while (&lt;&gt;) {
+    chomp;
+    my ($family, $name) = split /,/;
+    push @{ $HoA{$family} }, $name;
+}
+
+# доступ и печать
+for my $family (sort keys %HoA) {
+    print "$family: ", join(", ", @{ $HoA{$family} }), "\n";
+}</code></pre>
+
+<h4>Массив хешей</h4>
+<pre><code># объявление
+my @AoH = (
+    { name =&gt; "fred",   age =&gt; 30 },
+    { name =&gt; "barney", age =&gt; 35 },
+);
+
+# генерация
+my @AoH;
+push @AoH, { name =&gt; "fred", age =&gt; 30 };
+
+# доступ и печать
+for my $person (@AoH) {
+    print "$person-&gt;{name} is $person-&gt;{age}\n";
+}
+print $AoH[0]{name}, "\n";   # fred
+print $AoH[0]-&gt;{name}, "\n"; # то же</code></pre>
+
+<h4>Хеш хешей</h4>
+<pre><code># объявление
+my %HoH = (
+    flintstones =&gt; {
+        husband =&gt; "fred",
+        wife    =&gt; "wilma",
+    },
+    jetsons =&gt; {
+        husband =&gt; "george",
+        wife    =&gt; "jane",
+    },
+);
+
+# доступ
+print $HoH{flintstones}{wife}, "\n";   # wilma
+
+# печать
+for my $family (sort keys %HoH) {
+    for my $role (sort keys %{ $HoH{$family} }) {
+        print "$family $role = $HoH{$family}{$role}\n";
+    }
+}</code></pre>
+
+<h3>Частые ошибки и важные детали</h3>
+<ul>
+<li><strong>Приоритет.</strong> <code>print $hash{key}</code> и <code>print $hash-&gt;{key}</code> — разные вещи. При сомнениях расставляйте скобки: <code>print $hash{key}</code> — это <code>%hash</code>; <code>print $ref-&gt;{key}</code> — это хеш по ссылке.</li>
+<li><strong>Копирование.</strong> <code>$aref2 = $aref1;</code> не копирует массив: обе переменные указывают на один и тот же массив. Для копии используйте <code>$aref2 = [@{$aref1}];</code>, для хеша — <code>$href2 = {%{$href1}};</code>.</li>
+<li><strong>Проверка типа.</strong> <code>ref($x)</code> возвращает <code>ARRAY</code> для ссылки на массив, <code>HASH</code> — для хеша, <code>CODE</code> — для подпрограммы, <code>SCALAR</code> — для ссылки на скаляр, пустую строку — если это не ссылка.</li>
+<li><strong>Печать ссылки.</strong> Если напечатать ссылку как строку, получится что-то вроде <code>ARRAY(0x80f5dec)</code> или <code>HASH(0x826afc0)</code>. Это верный признак того, что вы забыли разыменовать.</li>
+<li><strong>Сравнение ссылок.</strong> <code>eq</code> сравнивает строковые представления и позволяет узнать, указывают ли ссылки на одно и то же; <code>==</code> быстрее и тоже сравнивает адреса.</li>
+<li><strong>Символические ссылки.</strong> Строку можно использовать как ссылку: <code>"foo"</code> как ссылка на массив означает <code>@foo</code>. Это <em>символическая ссылка</em>; <code>use strict 'refs'</code> её запрещает, и это правильно — случайное использование вызывает трудноуловимые ошибки.</li>
+<li><strong>Циклические ссылки.</strong> Структура, ссылающаяся сама на себя, не освобождается сборщиком мусора. Для разрыва цикла используйте <code>Scalar::Util::weaken($ref)</code> (ослабленная ссылка не увеличивает счётчик).</li>
+<li><strong>Постфиксное разыменование.</strong> С <code>use feature 'postderef'</code> доступны формы <code>$aref-&gt;@*</code>, <code>$href-&gt;%*</code>, <code>$aref-&gt;@[0,1]</code>; они удобны, но требуют включения возможности.</li>
+</ul>
+
+<h3>Срезы через ссылки</h3>
+<p>Срезы работают и со ссылками: <code>@{$aref}[0, 2]</code> или, с постфиксным синтаксисом, <code>$aref-&gt;@[0, 2]</code>; для хеша — <code>@{$href}{'a', 'b'}</code>. При построении структур это позволяет массово выбирать и присваивать элементы.</p>
+<pre><code>my $aref = [ "a" .. "e" ];
+my @slice = @{$aref}[1, 3];
+print "@slice\n";   # b d
+
+my $href = { a =&gt; 1, b =&gt; 2, c =&gt; 3 };
+my @vals = @{$href}{'a', 'c'};
+print "@vals\n";    # 1 3</code></pre>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Двумерный массив</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my @matrix = (
+    [1, 2, 3],
+    [4, 5, 6],
+    [7, 8, 9],
+);
+
+for my $row (@matrix) {
+    print join(" ", @$row), "\n";
+}
+
+print "Элемент [1][2] = $matrix[1][2]\n";   # 6</code></pre>
+
+<h3>Пример 2. Хеш массивов (страны и города)</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my %table;
+while (my $line = &lt;DATA&gt;) {
+    chomp $line;
+    my ($city, $country) = split /,\s*/, $line;
+    push @{ $table{$country} }, $city;
+}
+
+for my $country (sort keys %table) {
+    print "$country: ", join(", ", sort @{ $table{$country} }), ".\n";
+}
+
+__DATA__
+Chicago, USA
+Frankfurt, Germany
+Berlin, Germany
+Washington, USA
+Helsinki, Finland
+New York, USA</code></pre>
+
+<h3>Пример 3. Массив хешей (записи)</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my @people = (
+    { name =&gt; "Анна",  age =&gt; 30 },
+    { name =&gt; "Борис", age =&gt; 41 },
+    { name =&gt; "Вера",  age =&gt; 25 },
+);
+
+for my $p (@people) {
+    printf "%-8s %3d\n", $p-&gt;{name}, $p-&gt;{age};
+}
+
+my @sorted = sort { $a-&gt;{age} &lt;=&gt; $b-&gt;{age} } @people;
+print "Самый младший: $sorted[0]{name}\n";</code></pre>
+
+<h3>Пример 4. Копия против псевдонима</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $a = [1, 2, 3];
+my $b = $a;             # тот же массив
+my $c = [@$a];          # копия
+
+$b-&gt;[0] = 99;
+print "@$a\n";          # 99 2 3
+print "@$c\n";          # 1 2 3
+
+print "ref(a) = ", ref($a), "\n";   # ARRAY</code></pre>
+
+<h3>Пример 5. Автовивификация</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my %h;
+push @{ $h{animals} }, "cat";
+push @{ $h{animals} }, "dog";
+$h{meta}{count} = 2;
+
+print "Животные: @{ $h{animals} }\n";
+print "Количество: $h{meta}{count}\n";
+print "ref: ", ref($h{animals}), " / ", ref($h{meta}), "\n";</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Ссылка на массив</td><td><code>\@array</code> или <code>[1, 2, 3]</code></td></tr>
+<tr><td>Ссылка на хеш</td><td><code>\%hash</code> или <code>{ key =&gt; 1 }</code></td></tr>
+<tr><td>Разыменовать массив</td><td><code>@{$ref}</code></td></tr>
+<tr><td>Разыменовать хеш</td><td><code>%{$ref}</code></td></tr>
+<tr><td>Элемент массива по ссылке</td><td><code>$ref-&gt;[2]</code></td></tr>
+<tr><td>Элемент хеша по ссылке</td><td><code>$ref-&gt;{key}</code></td></tr>
+<tr><td>Двумерный элемент</td><td><code>$a[1][2]</code></td></tr>
+<tr><td>Копия массива</td><td><code>[@{$ref}]</code></td></tr>
+<tr><td>Тип ссылки</td><td><code>ref($ref)</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong><code>$aref[3]</code> ≠ <code>$aref-&gt;[3]</code>.</strong> Первое — элемент массива <code>@aref</code>, второе — элемент массива по ссылке. Это ошибка №1 при работе со ссылками.</li>
+<li><strong>Присваивание ссылки не копирует данные.</strong> <code>$b = $a</code> создаёт второй указатель на ту же структуру. Для копии — <code>[@$a]</code> или <code>{%$h}</code>.</li>
+<li><strong>Автовивификация может создать лишние структуры.</strong> Проверка <code>exists</code> или чтение <code>$h{a}{b}</code> в некоторых контекстах создаёт промежуточные уровни. Для проверки используйте <code>exists $h{a} &amp;&amp; exists $h{a}{b}</code>.</li>
+<li><strong><code>ref()</code> — не универсальная проверка объекта.</strong> Для благословлённых объектов он возвращает имя класса; для проверки наследования используйте <code>isa</code>.</li>
+<li><strong>Символические ссылки.</strong> <code>use strict 'refs'</code> (входит в <code>use strict</code>) запрещает их; не отключайте без крайней необходимости.</li>
+<li><strong>Циклы и утечки.</strong> Взаимные ссылки не освобождаются. <code>Scalar::Util::weaken</code> разрывает цикл.</li>
+<li><strong>Глубокое копирование.</strong> <code>[@$a]</code> копирует только верхний уровень; вложенные ссылки остаются общими. Для глубокой копии нужен <code>dclone</code> из <code>Storable</code> или ручной обход.</li>
+<li><strong>Срезы по ссылке.</strong> <code>@{$ref}[0,1]</code> — срез массива по ссылке; не путайте с <code>@$ref[0,1]</code> (работает, но читается хуже).</li>
+<li><strong>Печать структуры.</strong> <code>print $ref</code> печатает адрес, а не содержимое. Используйте <code>Data::Dumper</code> или <code>say for @$ref</code>.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 6.1. Сумма матрицы</h3>
+<p><strong>Условие:</strong> Дана матрица 3×3 (массив ссылок на массивы). Найдите сумму всех элементов и сумму каждой строки.</p>
+<p><strong>Подсказка:</strong> Внешний цикл по строкам, внутренний — по <code>@$row</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @m = (
+    [1, 2, 3],
+    [4, 5, 6],
+    [7, 8, 9],
+);
+my $total = 0;
+for my $row (@m) {
+    my $sum = 0;
+    $sum += $_ for @$row;
+    print "Строка: $sum\n";
+    $total += $sum;
+}
+print "Всего: $total\n";   # 45</code></pre>
+<p>Файл: <code>solutions/ch06_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 6.2. Группировка по ключу</h3>
+<p><strong>Условие:</strong> Дан массив слов. Постройте хеш, где ключ — первая буква слова, а значение — ссылка на массив слов. Выведите группы.</p>
+<p><strong>Подсказка:</strong> <code>push @{ $h{ substr($w,0,1) } }, $w;</code></p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @words = qw(apple apricot banana blueberry cherry);
+my %groups;
+for my $w (@words) {
+    my $key = substr($w, 0, 1);
+    push @{ $groups{$key} }, $w;
+}
+for my $k (sort keys %groups) {
+    print "$k: ", join(", ", @{ $groups{$k} }), "\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch06_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 6.3. Сортировка записей</h3>
+<p><strong>Условие:</strong> Дан массив хешей с полями <code>name</code> и <code>score</code>. Отсортируйте по убыванию score и выведите.</p>
+<p><strong>Подсказка:</strong> <code>sort { $b-&gt;{score} &lt;=&gt; $a-&gt;{score} } @list</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @players = (
+    { name =&gt; "Аня",  score =&gt; 90 },
+    { name =&gt; "Боря", score =&gt; 75 },
+    { name =&gt; "Вера", score =&gt; 95 },
+);
+my @sorted = sort { $b-&gt;{score} &lt;=&gt; $a-&gt;{score} } @players;
+printf "%s: %d\n", $_-&gt;{name}, $_-&gt;{score} for @sorted;</code></pre>
+<p>Файл: <code>solutions/ch06_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 6.4. Глубокая копия</h3>
+<p><strong>Условие:</strong> Создайте копию двумерного массива так, чтобы изменение копии не влияло на оригинал. Проверьте это.</p>
+<p><strong>Подсказка:</strong> <code>my @copy = map { [@$_] } @orig;</code></p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @orig = ([1, 2], [3, 4]);
+my @copy = map { [@$_] } @orig;
+
+$copy[0][0] = 99;
+print "orig: $orig[0][0]\n";   # 1
+print "copy: $copy[0][0]\n";   # 99</code></pre>
+<p>Файл: <code>solutions/ch06_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 6.5. Инвентарь на хеше хешей</h3>
+<p><strong>Условие:</strong> Создайте хеш хешей <code>%stock</code> вида <code>категория =&gt; { товар =&gt; количество }</code>. Добавьте несколько товаров, затем выведите общее количество по каждой категории.</p>
+<p><strong>Подсказка:</strong> <code>$stock{fruit}{apple} = 10;</code>, затем вложенные циклы и суммирование.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my %stock = (
+    fruit =&gt; { apple =&gt; 10, pear =&gt; 5 },
+    veg   =&gt; { carrot =&gt; 7, onion =&gt; 3 },
+);
+
+for my $cat (sort keys %stock) {
+    my $total = 0;
+    $total += $_ for values %{ $stock{$cat} };
+    print "$cat: $total\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch06_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Телефонная книга»</h2>
+<p><strong>Задание:</strong> Создайте скрипт <code>phonebook.pl</code>, хранящий записи в массиве хешей:</p>
+<pre><code>my @contacts = (
+    { name =&gt; "Анна", phone =&gt; "+7-900-111-22-33", groups =&gt; ["работа", "друзья"] },
+    ...
+);</code></pre>
+<p>Реализуйте:</p>
+<ul>
+<li>добавление контакта;</li>
+<li>поиск по части имени (без учёта регистра);</li>
+<li>вывод всех контактов, отсортированных по имени;</li>
+<li>группировку: хеш «группа → массив имён»;</li>
+<li>удаление контакта по имени.</li>
+</ul>
+<p><strong>Подсказки:</strong> используйте <code>@AoH</code>, <code>grep</code>, <code>sort</code>, <code>fc</code> для регистронезависимого поиска, автовивификацию для группировки.</p>
+<p><strong>Критерии:</strong> структура данных корректна, поиск и сортировка работают, удаление не ломает индексы (используйте <code>grep</code> для фильтрации массива).</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Создайте хеш хешей «отдел → сотрудник → зарплата» и найдите среднюю зарплату по каждому отделу.</li>
+<li>Транспонируйте матрицу, представленную массивом ссылок на массивы.</li>
+<li>Напишите функцию <code>deep_copy($ref)</code>, рекурсивно копирующую вложенные массивы и хеши.</li>
+<li>Продемонстрируйте разницу между <code>ref($x) eq 'ARRAY'</code> и <code>ref($x)</code> для благословлённого объекта.</li>
+<li>Создайте циклическую структуру и покажите, как <code>weaken</code> помогает избежать утечки (поясните код).</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 14. Безопасность и отладка</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch14">Глава 14. Безопасность и отладка</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Perl умеет автоматически помечать данные, пришедшие извне, как «заражённые» (tainted). В режиме <code>-T</code> такие данные нельзя использовать в операциях, влияющих на внешний мир: запуске команд, записи файлов, изменении каталогов. Очистка («отмывание») допустима только через проверку: регулярное выражение с белым списком, хеш-ключи или явное сравнение. Это защищает от подстановки shell-команд, path traversal и подмены <code>PATH</code>.</p>
+<p>Безопасность — это не только taint mode. Всегда используйте трёхаргументный <code>open</code>, списковую форму <code>system</code>/<code>exec</code>, проверку путей, <code>File::Temp</code>, ограничение прав и обновление зависимостей. Помните про атаки алгоритмической сложности на хеши и про то, что <code>eval</code> над пользовательским вводом — почти всегда плохая идея.</p>
+<p>Отладка начинается с <code>use strict; use warnings;</code> и <code>perl -c</code>. Дальше — <code>warn</code>, <code>Carp</code>, <code>Data::Dumper</code> и встроенный отладчик <code>perl -d</code> с командами <code>s</code>, <code>n</code>, <code>c</code>, <code>b</code>, <code>p</code>, <code>x</code>, <code>T</code>, <code>V</code>. Хорошая отладка — это сначала гипотеза, потом минимальный воспроизводящий пример, а не хаотичная печать всего подряд.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Режим taint («заражение»)</h3>
+<p>Perl автоматически включает набор проверок безопасности, называемый taint mode, если замечает, что программа работает с разными реальным и эффективным UID/GID (setuid/setgid). В Unix это биты 04000 и 02000. Режим можно включить явно флагом <code>-T</code>; это настоятельно рекомендуется для серверных программ и всего, что работает от имени другого пользователя, например CGI. Однажды включённый, режим действует до конца скрипта.</p>
+<p>Taint-проверки бывают простыми (например, каталоги в <code>PATH</code> не должны быть доступны на запись другим) и глубокими, которые лучше всего поддерживает сам язык. Именно они делают set-id программу на Perl безопаснее аналогичной на C.</p>
+<p>Когда режим включён, нельзя использовать данные, полученные извне, для воздействия на внешний мир — по крайней мере случайно. Заражёнными считаются:</p>
+<ul>
+<li>аргументы командной строки;</li>
+<li>переменные окружения;</li>
+<li>данные локали;</li>
+<li>результаты некоторых системных вызовов: <code>readdir()</code>, <code>readlink()</code>, <code>shmread()</code>, сообщения <code>msgrcv()</code>, поля пароля/gcos/shell из <code>getpwxxx()</code>;</li>
+<li>весь файловый ввод.</li>
+</ul>
+<p>Заражённые данные нельзя прямо или косвенно использовать в командах, запускающих подоболочку, и в командах, изменяющих файлы, каталоги или процессы. Исключения:</p>
+<ul>
+<li>аргументы <code>print</code> и <code>syswrite</code> не проверяются;</li>
+<li>символические методы <code>$obj-&gt;$method(@args)</code> и символические ссылки на подпрограммы <code>&amp;{$foo}(@args)</code>, <code>$foo-&gt;(@args)</code> не проверяются — здесь нужна особая осторожность, иначе внешние данные смогут управлять потоком и вызывать функции вне вашего кода, включая <code>POSIX::system</code>;</li>
+<li>ключи хеша <strong>никогда</strong> не заражаются.</li>
+</ul>
+<p>Из соображений эффективности Perl консервативен: если в выражении есть заражённые данные, заражённым может считаться любое подвыражение, даже если его значение не зависит от них. Заражённость привязана к скалярному значению, поэтому часть элементов массива или хеша может быть заражена, а часть — нет. Ключи хеша не заражаются никогда.</p>
+<pre><code>$arg = shift;              # заражено
+$hid = $arg . 'bar';       # тоже заражено
+$line = &lt;&gt;;                # заражено
+$line = &lt;STDIN&gt;;           # тоже заражено
+open FOO, "/home/me/bar" or die $!;
+$line = &lt;FOO&gt;;             # всё ещё заражено
+$path = $ENV{'PATH'};      # заражено
+$data = 'abc';             # не заражено
+
+system "echo $arg";        # небезопасно
+system "/bin/echo", $arg;  # считается небезопасным
+system "echo $hid";        # небезопасно
+system "echo $data";       # небезопасно, пока не задан PATH</code></pre>
+<p>Исключение из правила «один заражённый value заражает всё выражение» — тернарный оператор <code>?:</code>. В <code>$result = $tainted ? "A" : "B"</code> результат не заражается, потому что это фактически <code>if/else</code> с константными ветками.</p>
+
+<h3>Обнаружение и «отмывание»</h3>
+<p>Проверить заражённость можно функцией <code>tainted()</code> из <code>Scalar::Util</code> (входит в ядро с 5.8.0) или самодельной <code>is_tainted()</code>:</p>
+<pre><code>use Scalar::Util qw(tainted);
+
+if (tainted($value)) {
+    warn "Значение пришло извне и не проверено\n";
+}</code></pre>
+<p>Самодельный вариант использует тот факт, что заражённость распространяется на всё выражение:</p>
+<pre><code>sub is_tainted {
+    local $@;   # не портить значение вызывающего
+    return ! eval { eval("#" . substr(join("", @_), 0, 0)); 1 };
+}</code></pre>
+<p>Но обнаружить мало — иногда данные нужно очистить. Значение можно «отмыть», использовав его как ключ хеша, либо извлекая подшаблон регулярного выражения. Perl предполагает, что если вы ссылаетесь на <code>$1</code>, <code>$2</code> в незаражающем шаблоне, вы понимаете, что делаете. Не отмывайте всё подряд: лучше проверить, что значение соответствует строгому белому списку.</p>
+<pre><code>sub untaint_filename {
+    my ($name) = @_;
+    if ($name =~ /^([-\w.]+)$/) {
+        return $1;             # безопасно: только буквы, цифры, _ - .
+    }
+    die "Недопустимое имя файла: $name";
+}</code></pre>
+<p>Для чисел, идентификаторов, email и путей пишите отдельные шаблоны. Не используйте <code>/(.*)/s</code> — это не проверка, а способ отключить защиту.</p>
+
+<h3><code>PATH</code>, shell и трёхаргументный <code>open</code></h3>
+<p>Если вы вызываете внешнюю команду через shell, атакующий может подменить <code>PATH</code>, <code>IFS</code>, <code>CDPATH</code>, <code>ENV</code>, <code>BASH_ENV</code>. Минимальная гигиена:</p>
+<pre><code>$ENV{'PATH'} = '/bin:/usr/bin';
+delete @ENV{'IFS', 'CDPATH', 'ENV', 'BASH_ENV'};</code></pre>
+<p>Но лучше вообще не проходить через shell. Используйте списковую форму, которая запускает программу напрямую:</p>
+<pre><code>system { '/bin/echo' } 'echo', $arg;      # без shell
+exec   { '/bin/ls' }   '/bin/ls', $dir;   # без shell</code></pre>
+<p>Для файлов — только три аргумента:</p>
+<pre><code>open(my $fh, '&lt;', $path) or die "Не могу открыть $path: $!";</code></pre>
+<p>Двухаргументный <code>open($fh, $path)</code> позволяет имени файла начинаться с <code>&gt;</code> или <code>|</code>, превращая данные в режим или команду.</p>
+
+<h3><code>#!</code>, <code>@INC</code> и setuid</h3>
+<p>Для setuid-скриптов используйте строку запуска с <code>-T</code>:</p>
+<pre><code>#!/usr/bin/perl -T</code></pre>
+<p>Есть тонкость: между моментом, когда ядро открывает файл скрипта, и моментом, когда Perl его читает, файл можно подменить (shebang race condition). Современные системы часто игнорируют setuid на скриптах; надёжнее использовать обёртку на C или запускать с явными правами.</p>
+<p>В taint mode каталоги <code>@INC</code> тоже проверяются: каталог, доступный на запись другим, может быть исключён. Не полагайтесь на <code>.</code> в <code>@INC</code>; добавляйте явные доверенные пути. Переменная <code>PERL5LIB</code> в taint mode игнорируется, если не очищена.</p>
+
+<h3>Алгоритмические атаки и прочие риски</h3>
+<p>Хеши Perl защищены от атак на коллизии, но всё равно стоит ограничивать размеры входных данных, глубину рекурсии и время выполнения. Регулярные выражения с катастрофическим бэктрекингом (catastrophic backtracking) могут «повесить» процесс; для ненадёжных шаблонов ограничивайте вход и используйте таймауты. <code>eval</code> над пользовательским вводом позволяет выполнить произвольный код — не делайте так. Для привилегированных операций не запускайте весь скрипт от root: используйте <code>sudo</code> с узкими правилами или отдельный помощник.</p>
+<p>Защита программы — это также минимум зависимостей, проверка прав на файлы конфигурации, запрет выполнения из каталогов, доступных на запись, и регулярные обновления Perl и модулей.</p>
+
+<h3>Отладка: с чего начать</h3>
+<p>Первый инструмент — компилятор:</p>
+<pre><code>perl -c script.pl</code></pre>
+<p>Он проверяет синтаксис, но не выполнение. Второй — <code>use strict; use warnings;</code>. Третий — <code>perl -Mdiagnostics script.pl</code>, который даёт развёрнутые объяснения предупреждений. Четвёртый — <code>Data::Dumper</code> или <code>Data::Printer</code> для структур:</p>
+<pre><code>use Data::Dumper;
+print Dumper(\%config);</code></pre>
+<p>Для сообщений о месте ошибки используйте <code>Carp</code>:</p>
+<pre><code>use Carp qw(cluck confess);
+
+sub check {
+    cluck "Стек вызовов";       # предупреждение с трассировкой
+    confess "Фатальная ошибка"; # die с трассировкой
+}</code></pre>
+
+<h3>Встроенный отладчик <code>perl -d</code></h3>
+<p>Запуск:</p>
+<pre><code>perl -d script.pl</code></pre>
+<p>Основные команды:</p>
+<table class="cookbook-table">
+<tr><th>Команда</th><th>Действие</th></tr>
+<tr><td><code>h</code></td><td>краткая справка; <code>h h</code> — полная</td></tr>
+<tr><td><code>l 5</code></td><td>показать строку 5 и окрестности</td></tr>
+<tr><td><code>v</code></td><td>показать код вокруг текущей строки</td></tr>
+<tr><td><code>s</code></td><td>шаг с заходом в подпрограммы</td></tr>
+<tr><td><code>n</code></td><td>шаг без захода в подпрограммы</td></tr>
+<tr><td><code>c 13</code></td><td>выполнять до строки 13</td></tr>
+<tr><td><code>b 20</code></td><td>поставить точку останова на строке 20</td></tr>
+<tr><td><code>B *</code></td><td>удалить все точки останова</td></tr>
+<tr><td><code>p $x</code></td><td>напечатать значение</td></tr>
+<tr><td><code>x \%h</code></td><td>вывести структуру в списочном контексте</td></tr>
+<tr><td><code>T</code></td><td>трассировка стека</td></tr>
+<tr><td><code>V</code>, <code>X</code></td><td>переменные пакета</td></tr>
+<tr><td><code>S str</code></td><td>подпрограммы, совпадающие с шаблоном</td></tr>
+<tr><td><code>M</code></td><td>загруженные модули и версии</td></tr>
+<tr><td><code>w $x</code></td><td>watch-выражение: остановка при изменении</td></tr>
+<tr><td><code>q</code></td><td>выход</td></tr>
+</table>
+<p>Отладчик запоминает последнюю команду: пустая строка повторяет <code>n</code> или <code>s</code>. Точки останова можно ставить по имени подпрограммы: <code>b save</code>. Команда <code>c</code> с номером строки создаёт одноразовую точку останова.</p>
+<p>Для отладки регулярных выражений используйте:</p>
+<pre><code>use re 'debug';
+# или
+perl -Mre=debug script.pl</code></pre>
+<p>Это печатает, как движок сопоставляет шаблон. Для сложных случаев помогает <code>re 'debugcolor'</code> (если терминал поддерживает цвет).</p>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Проверка заражённости</h3>
+<pre><code>#!/usr/bin/perl -T
+use strict;
+use warnings;
+use Scalar::Util qw(tainted);
+
+my $arg = shift @ARGV // "10";
+
+print "Режим taint: ", (${^TAINT} ? "включён" : "выключен"), "\n";
+print "Аргумент заражён: ", (tainted($arg) ? "да" : "нет"), "\n";
+
+if ($arg =~ /^(\d+)$/) {
+    my $safe = $1;
+    print "Безопасное число: $safe\n";
+} else {
+    die "Аргумент не является числом\n";
+}</code></pre>
+<p>Запускайте через <code>perl -T script.pl 42</code>. Без <code>-T</code> значение <code>${^TAINT}</code> ложно, и <code>tainted</code> всегда возвращает ложь.</p>
+
+<h3>Пример 2. Безопасное имя файла</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+sub safe_name {
+    my ($name) = @_;
+    die "Пустое имя\n" unless defined $name &amp;&amp; length $name;
+    die "Недопустимое имя: $name\n"
+        unless $name =~ /^([A-Za-z0-9._-]+)$/;
+    my $clean = $1;
+    die "Путь запрещён\n" if $clean =~ /\.\./;
+    return $clean;
+}
+
+for my $n ("report.txt", "../etc/passwd", "a/b", "данные.csv") {
+    my $ok = eval { safe_name($n) };
+    if ($ok) {
+        print "OK: $ok\n";
+    } else {
+        print "Отказ: $@";
+    }
+}</code></pre>
+
+<h3>Пример 3. Безопасный запуск команды</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $arg = $ARGV[0] // "demo";
+$arg =~ /^([-\w.\/]+)$/ or die "Недопустимый аргумент\n";
+my $safe = $1;
+
+# список аргументов: shell не участвует
+my $status = system { $^X } $^X, '-e', 'print "Получено: @ARGV\n"', '--', $safe;
+if ($status == -1) {
+    die "Не удалось запустить perl: $!\n";
+} elsif ($status &amp; 127) {
+    die "Процесс убит сигналом ", ($status &amp; 127), "\n";
+} else {
+    print "Код выхода: ", ($status &gt;&gt; 8), "\n";
+}</code></pre>
+
+<h3>Пример 4. Отладка структуры и стека</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use Data::Dumper;
+use Carp qw(cluck);
+
+sub load_config {
+    my (%args) = @_;
+    cluck "load_config вызвана" if $ENV{DEBUG};
+    return { name =&gt; $args{name} // "demo", values =&gt; [1, 2, 3] };
+}
+
+my $cfg = load_config(name =&gt; "test");
+print Dumper($cfg);</code></pre>
+<p>Запустите с <code>DEBUG=1 perl script.pl</code>, чтобы увидеть стек вызовов. Для интерактивной отладки: <code>perl -d script.pl</code>, затем <code>b load_config</code>, <code>c</code>, <code>p $cfg</code>, <code>x $cfg</code>.</p>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Включить taint mode</td><td><code>#!/usr/bin/perl -T</code></td></tr>
+<tr><td>Проверить заражённость</td><td><code>tainted($x)</code></td></tr>
+<tr><td>Отмыть число</td><td><code>$x =~ /^(\d+)$/; $safe = $1</code></td></tr>
+<tr><td>Запустить без shell</td><td><code>system { $cmd } $cmd, @args</code></td></tr>
+<tr><td>Открыть файл безопасно</td><td><code>open(my $fh, '&lt;', $path)</code></td></tr>
+<tr><td>Проверить синтаксис</td><td><code>perl -c script.pl</code></td></tr>
+<tr><td>Показать структуру</td><td><code>print Dumper($ref)</code></td></tr>
+<tr><td>Трассировка вызовов</td><td><code>cluck</code>, <code>confess</code></td></tr>
+<tr><td>Точка останова</td><td><code>b 20</code> в отладчике</td></tr>
+<tr><td>Выполнить до строки</td><td><code>c 20</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong>Taint mode не делает код безопасным автоматически.</strong> Он лишь запрещает неочевидные опасные операции; логические дыры остаются.</li>
+<li><strong><code>-T</code> должен быть в shebang или в командной строке.</strong> Внутри скрипта его включить нельзя.</li>
+<li><strong><code>$^T</code> — это время старта, а не флаг taint.</strong> Флаг taint проверяют через <code>${^TAINT}</code>.</li>
+<li><strong>Отмывание <code>/(.*)/s</code> бесполезно.</strong> Это пропускает всё; нужен белый список допустимых символов.</li>
+<li><strong>Ключи хеша не заражаются.</strong> Это можно использовать для очистки, но не злоупотребляйте.</li>
+<li><strong>Списковая форма <code>system</code> не всегда спасает.</strong> Если первая программа — shell (<code>sh -c</code>), аргументы снова интерпретируются.</li>
+<li><strong><code>open</code> с двумя аргументами опасен.</strong> Имя файла с <code>|</code> или <code>&gt;</code> может стать командой или режимом.</li>
+<li><strong><code>eval</code> над вводом — RCE.</strong> Даже «просто математика» может вызвать произвольный код.</li>
+<li><strong>Отладчик меняет поведение.</strong> Тайминги, порядок уничтожения объектов и буферизация могут отличаться.</li>
+<li><strong><code>warn</code> и <code>die</code> идут в <code>STDERR</code>.</strong> В CGI/веб-среде это важно: не отправляйте отладочные сообщения в тело ответа.</li>
+<li><strong>Не оставляйте <code>Data::Dumper</code> в продакшене.</strong> Он может раскрыть секреты и внутренние структуры.</li>
+<li><strong>Логи содержат персональные данные.</strong> Не пишите пароли, токены и полные пути без необходимости.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 14.1. Белый список имён</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>safe_basename($name)</code>, которая разрешает только буквы, цифры, точку, дефис и подчёркивание, запрещает <code>..</code> и пустую строку. Верните очищенное имя или бросьте исключение.</p>
+<p><strong>Подсказка:</strong> <code>/^([A-Za-z0-9._-]+)$/</code>, <code>length</code>, <code>die</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub safe_basename {
+    my ($name) = @_;
+    die "Имя не задано\n" unless defined $name &amp;&amp; length $name;
+    die "Недопустимое имя: $name\n"
+        unless $name =~ /^([A-Za-z0-9._-]+)$/;
+    my $clean = $1;
+    die "Путь запрещён\n" if $clean =~ /\.\./;
+    return $clean;
+}
+
+print safe_basename("report-2024.txt"), "\n";
+eval { safe_basename("../etc/passwd") };
+print "Отказ: $@" if $@;</code></pre>
+<p>Файл: <code>solutions/ch14_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 14.2. Безопасный вызов <code>grep</code></h3>
+<p><strong>Условие:</strong> Напишите функцию <code>safe_grep($pattern, @files)</code>, которая запускает системный <code>grep</code> без shell, проверяет коды возврата и не интерпретирует шаблон как команду.</p>
+<p><strong>Подсказка:</strong> <code>system { 'grep' } 'grep', '-n', '--', $pattern, @files</code>, <code>$?</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub safe_grep {
+    my ($pattern, @files) = @_;
+    die "Нет шаблона\n" unless defined $pattern;
+    die "Нет файлов\n" unless @files;
+
+    my $status = system { 'grep' } 'grep', '-n', '--', $pattern, @files;
+    if ($status == -1) {
+        die "Не удалось запустить grep: $!\n";
+    } elsif ($status &amp; 127) {
+        die "grep убит сигналом ", ($status &amp; 127), "\n";
+    }
+    return $status &gt;&gt; 8;   # 0 — найдено, 1 — не найдено, 2 — ошибка
+}
+
+my $code = safe_grep("use", $0);
+print "Код grep: $code\n";</code></pre>
+<p>Файл: <code>solutions/ch14_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 14.3. Отмывание числа</h3>
+<p><strong>Условие:</strong> Напишите <code>untaint_int($value, $min, $max)</code>, которая принимает только целое в диапазоне и возвращает безопасное значение, иначе бросает исключение.</p>
+<p><strong>Подсказка:</strong> <code>/^(-?\d+)$/</code>, сравнения, <code>die</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub untaint_int {
+    my ($value, $min, $max) = @_;
+    die "Значение не задано\n" unless defined $value;
+    $value =~ /^(-?\d+)$/ or die "Не целое число: $value\n";
+    my $n = $1;
+    die "Вне диапазона: $n\n" if $n &lt; $min || $n &gt; $max;
+    return $n;
+}
+
+print untaint_int("42", 0, 100), "\n";
+eval { untaint_int("200", 0, 100) };
+print "Отказ: $@" if $@;</code></pre>
+<p>Файл: <code>solutions/ch14_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 14.4. Гигиена окружения</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>clean_env()</code>, которая выставляет <code>PATH</code> в безопасное значение и удаляет опасные переменные. Покажите, что происходит с <code>system</code> до и после.</p>
+<p><strong>Подсказка:</strong> <code>$ENV{PATH} = ...</code>, <code>delete @ENV{...}</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub clean_env {
+    $ENV{PATH} = "/usr/bin:/bin";
+    delete @ENV{qw(IFS CDPATH ENV BASH_ENV)};
+    return \%ENV;
+}
+
+print "PATH до: ", ($ENV{PATH} // "(нет)"), "\n";
+clean_env();
+print "PATH после: $ENV{PATH}\n";
+print "IFS: ", (exists $ENV{IFS} ? "есть" : "удалён"), "\n";</code></pre>
+<p>Файл: <code>solutions/ch14_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 14.5. Найти ошибку отладчиком</h3>
+<p><strong>Условие:</strong> Дан код с ошибкой: он должен суммировать числа, но <code>@nums</code> пуст из-за неверного чтения. Опишите, как найти причину с помощью <code>perl -d</code> и <code>Data::Dumper</code>, и исправьте код.</p>
+<pre><code>my @nums;
+while (&lt;STDIN&gt;) {
+    push @nums, split;
+}
+print "Сумма: ", eval(join("+", @nums)), "\n";</code></pre>
+<p><strong>Подсказка:</strong> <code>while (&lt;STDIN&gt;)</code> читает в <code>$_</code>, но <code>split</code> без аргументов — да; проверьте <code>@nums</code> через <code>x \@nums</code>; <code>eval</code> на пустой строке возвращает <code>undef</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @nums;
+while (my $line = &lt;STDIN&gt;) {
+    chomp $line;
+    push @nums, grep { /^-?\d+$/ } split /\s+/, $line;
+}
+
+if (!@nums) {
+    print "Нет чисел\n";
+} else {
+    my $sum = 0;
+    $sum += $_ for @nums;
+    print "Сумма: $sum\n";
+}</code></pre>
+<p>В отладчике: <code>perl -d script.pl</code>, <code>n</code> до цикла, <code>x \@nums</code> после ввода, <code>p scalar @nums</code>. <code>Data::Dumper</code> показывает структуру, а <code>eval</code> заменён на явное суммирование — безопаснее и понятнее.</p>
+<p>Файл: <code>solutions/ch14_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Безопасный загрузчик файлов»</h2>
+<p><strong>Задание:</strong> Напишите скрипт, который принимает имя файла из командной строки и копирует его в каталог <code>uploads/</code>:</p>
+<ul>
+<li>разрешает только простые имена (без <code>/</code>, <code>\</code>, <code>..</code>);</li>
+<li>проверяет, что исходный файл существует и является обычным файлом;</li>
+<li>создаёт <code>uploads/</code>, если его нет, с правами не 0777;</li>
+<li>копирует через <code>File::Copy</code>, проверяя результат;</li>
+<li>логирует операцию, не раскрывая лишних путей;</li>
+<li>запускается с <code>-T</code> и корректно обрабатывает заражённые аргументы.</li>
+</ul>
+<p><strong>Подсказки:</strong> <code>tainted</code>, <code>/^([-\w.]+)$/</code>, <code>-f</code>, <code>mkdir</code>, <code>File::Copy::copy</code>, <code>die</code> с <code>$!</code>, <code>open</code> с тремя аргументами.</p>
+<p><strong>Критерии:</strong> path traversal невозможен; ошибки не роняют программу без сообщения; права каталога разумны; нет вызовов shell; код проходит <code>perl -c</code>.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Объясните, почему <code>system "echo $arg"</code> опасен, даже если <code>$arg</code> выглядит безобидно. Приведите пример.</li>
+<li>Напишите функцию <code>untaint_email</code> с строгим шаблоном и проверьте её на нескольких адресах.</li>
+<li>Продемонстрируйте работу <code>perl -d</code> на скрипте с циклом: поставьте точку останова, выведите переменную, измените её.</li>
+<li>Сравните <code>warn</code>, <code>Carp::cluck</code> и <code>Carp::confess</code> по выводу и месту возникновения.</li>
+<li>Найдите в документации <code>perlsec</code> раздел про алгоритмические атаки и составьте 3 правила защиты своего приложения.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

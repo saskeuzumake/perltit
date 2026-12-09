@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 12. Объектно-ориентированный Perl</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch12">Глава 12. Объектно-ориентированный Perl</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>В Perl нет отдельного синтаксиса для классов и объектов. Класс — это пакет, метод — обычная подпрограмма, объект — ссылка на структуру данных, «благословлённая» в класс функцией <code>bless</code>. Вызов <code>$obj-&gt;method(@args)</code> передаёт <code>$obj</code> первым аргументом; вызов <code>Class-&gt;method(@args)</code> передаёт строку с именем класса. Именно поэтому методы начинаются с <code>my $self = shift;</code>.</p>
+<p>Наследование задаётся массивом <code>@ISA</code> или прагмой <code>use parent 'Base';</code>. Переопределённый метод может вызвать родительский через <code>$self-&gt;SUPER::method()</code>. Конструктор — это метод, который создаёт и благословляет ссылку: <code>bless { ... }, $class</code>. Атрибуты хранятся в объекте (чаще всего в хеше) и доступны через методы-аксессоры.</p>
+<p>Полиморфизм позволяет вызывать одинаковый метод у объектов разных классов. Инкапсуляция в Perl — соглашение, а не запрет: соблюдайте приватность через лексические переменные и не трогайте внутренности объекта. Для серьёзных проектов используют <code>Moose</code>, <code>Moo</code>, <code>Class::Tiny</code> или <code>Role::Tiny</code>; в учебных целях важно понимать «ручной» механизм.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Объект — это просто структура данных</h3>
+<p>В отличие от языков со встроенной объектной моделью, Perl не даёт специального синтаксиса для создания объекта. Объект — это обычная структура данных (хеш, массив, скаляр, дескриптор), явно связанная с классом. Связь создаёт встроенная функция <code>bless</code>, обычно внутри конструктора:</p>
+<pre><code>package File;
+
+sub new {
+    my $class = shift;
+    return bless {}, $class;
+}</code></pre>
+<p>Имя <code>new</code> не является особенным. Конструктором может быть любая подпрограмма, которая благословляет структуру в класс. Современное соглашение — всегда называть конструктор <code>new</code>, но требование это не жёсткое.</p>
+<p>Внутри объекта обычно хеш, но это деталь реализации. Хорошая практика — считать внутреннюю структуру объекта непрозрачной и обращаться к данным только через методы.</p>
+
+<h3>Класс — это пакет</h3>
+<p>Класс определяет поведение категории объектов. В Perl классом может быть любой пакет; разница между «просто пакетом» и «классом» — в том, как его используют. Объявление класса:</p>
+<pre><code>package File;</code></pre>
+<p>Объект, созданный из класса, называется экземпляром (instance). Создание объекта называют конструированием или инстанцированием. Чаще всего конструктор вызывают так:</p>
+<pre><code>my $hostname = File-&gt;new(
+    path          =&gt; '/etc/hostname',
+    content       =&gt; "foo\n",
+    last_mod_time =&gt; 1304974868,
+);</code></pre>
+<p>Стрелка <code>-&gt;</code> здесь — оператор вызова метода, а не разыменование ссылки. Синтаксис похож, но операции разные.</p>
+
+<h3>Благословение и конструктор</h3>
+<p>Превращение структуры в объект называется благословением (blessing). <code>bless</code> принимает ссылку и имя класса:</p>
+<pre><code>my $object = bless {}, $class;   # рекомендуемая форма
+my $object = bless {};           # в текущий пакет — не рекомендуется</code></pre>
+<p>Вторая форма ломает возможность подкласса переиспользовать конструктор родителя, поэтому её избегают. Проверить, является ли скаляр объектом, можно функцией <code>blessed</code> из <code>Scalar::Util</code> или встроенной <code>ref</code>:</p>
+<pre><code>use Scalar::Util 'blessed';
+
+print blessed($hash);      # undef
+print blessed($hostname);  # File
+print ref($hostname);      # File — но ref истинна и для обычных ссылок</code></pre>
+<p>Для проверки «это объект?» надёжнее <code>defined blessed($x)</code>: <code>ref</code> возвращает истину для любой ссылки.</p>
+
+<h3>Метод — это подпрограмма</h3>
+<p>Метод — обычная подпрограмма, объявленная через <code>sub</code>. Особенным его делает способ вызова: он получает первым аргументом объект или имя класса. Этот первый аргумент называют <strong>invocant</strong>:</p>
+<pre><code>sub print_info {
+    my $self   = shift;
+    my $prefix = shift // "This file is at ";
+    print $prefix, $self-&gt;path, "\n";
+}
+
+$file-&gt;print_info;
+$file-&gt;print_info("Файл лежит в ");</code></pre>
+<p>При вызове <code>Critter-&gt;new()</code> метод <code>new</code> получает строку <code>"Critter"</code>. При вызове <code>$fred-&gt;speak()</code> первым аргументом приходит <code>$fred</code>. Все аргументы в <code>@_</code> — псевдонимы, включая сам объект; не присваивайте в <code>$_[0]</code> без необходимости.</p>
+<p>Perl ищет метод по левой стороне стрелки: если это имя пакета — в пакете; если объект — в пакете, в который объект благословлён. Если слева ни то ни другое — ошибка.</p>
+
+<h3>Наследование и <code>SUPER</code></h3>
+<p>Класс может наследовать методы другого класса. Для этого служит массив <code>@ISA</code> или прагма <code>parent</code>:</p>
+<pre><code>package File::MP3;
+use parent 'File';    # @File::MP3::ISA = ('File')
+
+my $mp3 = File::MP3-&gt;new('Andvari.mp3', $data);
+$mp3-&gt;save();         # метод save найден в File</code></pre>
+<p>Если метод не найден в собственном классе, Perl ищет его в родительских. Объект при этом остаётся объектом подкласса. Переопределить метод можно, а вызвать родительскую версию — через псевдокласс <code>SUPER</code>:</p>
+<pre><code>sub save {
+    my $self = shift;
+    print "Готовимся сохранять\n";
+    $self-&gt;SUPER::save();
+}</code></pre>
+<p><code>SUPER</code> работает только в вызовах методов. Записи <code>SUPER::save($thing)</code> и <code>SUPER-&gt;save($thing)</code> ошибочны: первая ищет подпрограмму в пакете <code>SUPER</code>, вторая — метод класса <code>SUPER</code>. Правильно — <code>$thing-&gt;SUPER::save()</code>. Разрешение <code>SUPER</code> идёт от пакета, где сделан вызов, а не от класса объекта; это позволяет каждому уровню иерархии вызывать своего родителя.</p>
+
+<h3>Атрибуты и аксессоры</h3>
+<p>Атрибуты — данные объекта. В Perl для них нет отдельного синтаксиса; обычно это ключи хеша. Доступ к атрибутам организуют через методы-аксессоры: геттеры возвращают значение, сеттеры (мутаторы) меняют. Атрибуты бывают только для чтения (задаются при создании) и для чтения-записи.</p>
+<pre><code>sub path {
+    my $self = shift;
+    if (@_) { $self-&gt;{path} = shift }   # сеттер
+    return $self-&gt;{path};               # геттер
+}</code></pre>
+<p>Значением атрибута может быть другой объект. Не все классы обязаны иметь публично изменяемые атрибуты.</p>
+
+<h3>Полиморфизм</h3>
+<p>Полиморфизм означает, что объекты разных классов предоставляют общий интерфейс. Например, <code>File</code> и <code>WebPage</code> имеют метод <code>print_content()</code>. Он может работать по-разному, но вызывающий код не знает, какой именно класс перед ним:</p>
+<pre><code>for my $doc (@documents) {
+    $doc-&gt;print_content();   # работает для любого класса с таким методом
+}</code></pre>
+<p>Это ключевая идея объектного дизайна: код зависит от интерфейса, а не от конкретного класса.</p>
+
+<h3>Инкапсуляция, композиция, роли</h3>
+<p><strong>Инкапсуляция</strong> — сокрытие внутренностей за интерфейсом. В Perl она основана на соглашении: принято не обращаться к <code>$obj-&gt;{private}</code> напрямую. Приватные данные можно держать в лексических переменных, замыканиях или отдельных модулях.</p>
+<p><strong>Композиция</strong> — объект содержит другие объекты и делегирует им работу. Это часто лучше наследования: вместо «является» используется «имеет». Например, <code>File</code> может содержать объект <code>DateTime</code> для времени изменения.</p>
+<p><strong>Роли</strong> — переиспользуемые наборы поведения, которые класс «выполняет». В чистом Perl ролей нет; их дают <code>Role::Tiny</code>, <code>Moose::Role</code> и другие системы.</p>
+
+<h3>Когда использовать ООП</h3>
+<p>ООП оправдано, когда есть много связанных данных и операций, несколько взаимозаменяемых реализаций, сложная иерархия или необходимость расширения без правки существующего кода. Для простых преобразований списков и хешей процедурный стиль короче и яснее. Не превращайте каждую функцию в класс «на всякий случай».</p>
+
+<h3>Методы, классы и <code>UNIVERSAL</code></h3>
+<p>Все классы неявно наследуют от встроенного класса <code>UNIVERSAL</code>. Он предоставляет методы, которые можно вызывать у класса или объекта:</p>
+<table class="cookbook-table">
+<tr><th>Метод</th><th>Что делает</th></tr>
+<tr><td><code>isa($class)</code></td><td>истина, если объект принадлежит классу или его подклассу</td></tr>
+<tr><td><code>DOES($role)</code></td><td>истина, если объект выполняет роль; по умолчанию как <code>isa</code></td></tr>
+<tr><td><code>can($method)</code></td><td>ссылка на подпрограмму метода или <code>undef</code></td></tr>
+<tr><td><code>VERSION($need)</code></td><td>версия класса; с аргументом проверяет минимум и умирает при несоответствии</td></tr>
+</table>
+<pre><code>if ($obj-&gt;isa('File')) { ... }
+my $code = $obj-&gt;can('save') or die "нет метода save";
+$obj-&gt;$code();
+
+File-&gt;VERSION(1.20);   # то же, что use File 1.20</code></pre>
+
+<h3><code>AUTOLOAD</code> и деструкторы</h3>
+<p>Если метода нет ни в классе, ни у родителей, но определён <code>AUTOLOAD</code>, Perl вызовет его. Полное имя запрошенного метода лежит в пакетной переменной <code>$AUTOLOAD</code>. Это позволяет делать динамические аксессоры, но злоупотребление этим замедляет код и усложняет отладку:</p>
+<pre><code>our $AUTOLOAD;
+sub AUTOLOAD {
+    my $self = shift;
+    my $called = $AUTOLOAD =~ s/.*:://r;
+    die "Нет атрибута: $called" unless exists $self-&gt;{$called};
+    return $self-&gt;{$called};
+}
+sub DESTROY { }</code></pre>
+<p><strong>Деструктор</strong> <code>DESTROY</code> вызывается, когда исчезает последняя ссылка на объект. Он полезен для закрытия файлов, удаления временных ресурсов и записи в журнал. Не полагайтесь на точный момент вызова: при глобальных переменных объект может жить до конца программы. Ошибки в <code>DESTROY</code> опасны — исключение в деструкторе может испортить завершение программы.</p>
+
+<h3>Не только хеши</h3>
+<p>Объект может быть основан на массиве, скаляре или замыкании. Хеш удобен, но не обязателен. «Внутренние» объекты (inside-out) хранят данные в лексических хешах, ключом которых служит адрес объекта; это даёт настоящую приватность, но требует аккуратности с клонированием и потоками. В новом коде чаще берут готовые системы (<code>Moo</code>, <code>Class::Tiny</code>) вместо ручных экспериментов.</p>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Класс с конструктором и аксессорами</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+package Point;
+
+sub new {
+    my ($class, %args) = @_;
+    my $self = bless {
+        x =&gt; $args{x} // 0,
+        y =&gt; $args{y} // 0,
+    }, $class;
+    return $self;
+}
+
+sub x {
+    my $self = shift;
+    $self-&gt;{x} = shift if @_;
+    return $self-&gt;{x};
+}
+sub y {
+    my $self = shift;
+    $self-&gt;{y} = shift if @_;
+    return $self-&gt;{y};
+}
+
+sub to_string { my $self = shift; return "(" . $self-&gt;x . ", " . $self-&gt;y . ")" }
+
+package main;
+
+my $p = Point-&gt;new(x =&gt; 3, y =&gt; 4);
+print $p-&gt;to_string, "\n";     # (3, 4)
+$p-&gt;x(10);
+print $p-&gt;to_string, "\n";     # (10, 4)</code></pre>
+
+<h3>Пример 2. Наследование и <code>SUPER</code></h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+package Animal;
+sub new {
+    my ($class, %args) = @_;
+    return bless { name =&gt; $args{name} // "безымянный" }, $class;
+}
+sub name { my $self = shift; return $self-&gt;{name} }
+sub speak { my $self = shift; return $self-&gt;name . " издаёт звук" }
+
+package Dog;
+use parent 'Animal';
+sub speak {
+    my $self = shift;
+    return $self-&gt;SUPER::speak() . ": гав!";
+}
+
+package main;
+
+my $d = Dog-&gt;new(name =&gt; "Шарик");
+print $d-&gt;speak, "\n";          # Шарик издаёт звук: гав!
+print "Это Animal? ", ($d-&gt;isa("Animal") ? "да" : "нет"), "\n";</code></pre>
+
+<h3>Пример 3. Полиморфизм</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+package TextDoc;
+sub new { my ($c, %a) = @_; bless { text =&gt; $a{text} // "" }, $c }
+sub render { my $self = shift; return $self-&gt;{text} }
+
+package HtmlDoc;
+sub new { my ($c, %a) = @_; bless { text =&gt; $a{text} // "" }, $c }
+sub render { my $self = shift; return "&lt;p&gt;" . $self-&gt;{text} . "&lt;/p&gt;" }
+
+package main;
+
+my @docs = (
+    TextDoc-&gt;new(text =&gt; "привет"),
+    HtmlDoc-&gt;new(text =&gt; "привет"),
+);
+print $_-&gt;render, "\n" for @docs;
+print ref($_), "\n" for @docs;</code></pre>
+
+<h3>Пример 4. Деструктор и область видимости</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+package Resource;
+sub new {
+    my ($class, $name) = @_;
+    print "Открыт ресурс: $name\n";
+    return bless { name =&gt; $name }, $class;
+}
+sub DESTROY {
+    my $self = shift;
+    print "Закрыт ресурс: $self-&gt;{name}\n";
+}
+
+package main;
+
+{
+    my $r = Resource-&gt;new("temp.txt");
+    print "Работаем с ", $r-&gt;{name}, "\n";
+}
+print "Блок закончился\n";</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Создать объект</td><td><code>bless {}, $class</code></td></tr>
+<tr><td>Вызвать метод</td><td><code>$obj-&gt;method(@args)</code></td></tr>
+<tr><td>Вызвать конструктор</td><td><code>Class-&gt;new(%args)</code></td></tr>
+<tr><td>Наследовать класс</td><td><code>use parent 'Base';</code></td></tr>
+<tr><td>Вызвать родительский метод</td><td><code>$self-&gt;SUPER::method()</code></td></tr>
+<tr><td>Проверить класс</td><td><code>$obj-&gt;isa('Base')</code></td></tr>
+<tr><td>Проверить метод</td><td><code>$obj-&gt;can('save')</code></td></tr>
+<tr><td>Узнать класс объекта</td><td><code>ref($obj)</code> или <code>blessed($obj)</code></td></tr>
+<tr><td>Получить версию класса</td><td><code>Class-&gt;VERSION</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong><code>-&gt;</code> — это две разные операции.</strong> <code>$ref-&gt;{key}</code> — разыменование, <code>$obj-&gt;method</code> — вызов метода. Синтаксис один, смысл разный.</li>
+<li><strong>Забыли <code>my $self = shift;</code>.</strong> Тогда объект попадёт в <code>@_</code>, а первый реальный аргумент станет «объектом» — классическая ошибка.</li>
+<li><strong>Конструктор вызывается как класс-метод.</strong> <code>new($class, ...)</code> должен принимать имя класса первым аргументом, иначе подклассы не смогут его переиспользовать.</li>
+<li><strong><code>bless {}</code> без класса.</strong> Объект попадёт в текущий пакет; при наследовании это ломает поведение. Всегда передавайте <code>$class</code>.</li>
+<li><strong><code>@ISA</code> — пакетная переменная.</strong> При <code>use strict</code> её объявляют как <code>our @ISA</code>; проще использовать <code>use parent</code>.</li>
+<li><strong><code>SUPER</code> разрешается статически.</strong> Он смотрит на пакет, где написан вызов, а не на класс объекта. Это правильно, но требует понимания.</li>
+<li><strong>Методы и функции не равнозначны.</strong> <code>Class::method($x)</code> — обычный вызов подпрограммы; <code>Class-&gt;method($x)</code> — вызов метода с invocant.</li>
+<li><strong>Инкапсуляция — соглашение.</strong> Любой может залезть в <code>$obj-&gt;{_private}</code>. Не полагайтесь на «защиту» языка.</li>
+<li><strong><code>DESTROY</code> не гарантирует порядок.</strong> Глобальные объекты уничтожаются при выходе; во время глобального разрушения не все модули уже доступны.</li>
+<li><strong><code>AUTOLOAD</code> и <code>can</code>.</strong> Если используете <code>AUTOLOAD</code>, переопределите <code>can</code>, иначе проверки «есть ли метод» будут врать.</li>
+<li><strong>Круговые ссылки.</strong> Объекты, ссылающиеся друг на друга, не уничтожаются вовремя; используйте <code>Scalar::Util::weaken</code>.</li>
+<li><strong>Не изобретайте свою систему ООП.</strong> Для продакшена берите <code>Moo</code>/<code>Moose</code>/<code>Class::Tiny</code>: они дают аксессоры, типы, роли и предсказуемое поведение.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 12.1. Класс «Счёт»</h3>
+<p><strong>Условие:</strong> Создайте класс <code>Account</code> с конструктором <code>new(balance =&gt; N)</code>, методами <code>deposit($x)</code>, <code>withdraw($x)</code> и <code>balance()</code>. <code>withdraw</code> не должен допускать отрицательный баланс и должен возвращать ложь при отказе.</p>
+<p><strong>Подсказка:</strong> <code>bless</code>, проверка <code>$x &gt; $self-&gt;{balance}</code>, <code>return 0</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+package Account;
+
+sub new {
+    my ($class, %args) = @_;
+    return bless { balance =&gt; $args{balance} // 0 }, $class;
+}
+sub balance { return $_[0]-&gt;{balance} }
+sub deposit {
+    my ($self, $x) = @_;
+    die "Сумма должна быть положительной" unless $x &gt; 0;
+    $self-&gt;{balance} += $x;
+    return 1;
+}
+sub withdraw {
+    my ($self, $x) = @_;
+    return 0 if $x &lt;= 0 || $x &gt; $self-&gt;{balance};
+    $self-&gt;{balance} -= $x;
+    return 1;
+}
+
+package main;
+my $a = Account-&gt;new(balance =&gt; 100);
+$a-&gt;deposit(50);
+print $a-&gt;balance, "\n";          # 150
+print $a-&gt;withdraw(500), "\n";    # 0
+print $a-&gt;balance, "\n";          # 150</code></pre>
+<p>Файл: <code>solutions/ch12_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 12.2. Наследование «Фигура»</h3>
+<p><strong>Условие:</strong> Создайте базовый класс <code>Shape</code> с методом <code>area</code>, возвращающим 0, и классы <code>Rect</code> и <code>Circle</code>, переопределяющие <code>area</code>. Выведите площади в цикле по массиву объектов.</p>
+<p><strong>Подсказка:</strong> <code>use parent 'Shape';</code>, <code>3.14159 * $r ** 2</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+package Shape;
+sub new { my ($c, %a) = @_; bless { %a }, $c }
+sub area { return 0 }
+
+package Rect;
+use parent 'Shape';
+sub area { my $s = shift; return $s-&gt;{w} * $s-&gt;{h} }
+
+package Circle;
+use parent 'Shape';
+sub area { my $s = shift; return 3.14159 * $s-&gt;{r} ** 2 }
+
+package main;
+my @shapes = (
+    Rect-&gt;new(w =&gt; 3, h =&gt; 4),
+    Circle-&gt;new(r =&gt; 2),
+);
+printf "%s: %.2f\n", ref($_), $_-&gt;area for @shapes;</code></pre>
+<p>Файл: <code>solutions/ch12_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 12.3. Аксессоры с проверкой</h3>
+<p><strong>Условие:</strong> Реализуйте класс <code>Person</code> с атрибутами <code>name</code> и <code>age</code>. Сеттер <code>age</code> принимает только числа от 0 до 150 и умирает с понятным сообщением иначе.</p>
+<p><strong>Подсказка:</strong> <code>@_ ? ... : ...</code>, <code>die</code>, регулярное выражение <code>/^\d+$/</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+package Person;
+sub new {
+    my ($class, %args) = @_;
+    my $self = bless { name =&gt; $args{name} // "", age =&gt; 0 }, $class;
+    $self-&gt;age($args{age}) if exists $args{age};
+    return $self;
+}
+sub name {
+    my $s = shift;
+    $s-&gt;{name} = shift if @_;
+    return $s-&gt;{name};
+}
+sub age {
+    my $s = shift;
+    if (@_) {
+        my $v = shift;
+        die "Возраст должен быть целым от 0 до 150\n"
+            unless defined $v &amp;&amp; $v =~ /^\d+$/ &amp;&amp; $v &lt;= 150;
+        $s-&gt;{age} = $v;
+    }
+    return $s-&gt;{age};
+}
+
+package main;
+my $p = Person-&gt;new(name =&gt; "Анна", age =&gt; 30);
+print $p-&gt;name, ": ", $p-&gt;age, "\n";
+eval { $p-&gt;age(200) };
+print "Ошибка: $@" if $@;</code></pre>
+<p>Файл: <code>solutions/ch12_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 12.4. <code>can</code> и безопасный вызов</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>call_if_can($obj, $method, @args)</code>, которая вызывает метод, только если он существует, и возвращает <code>undef</code> иначе.</p>
+<p><strong>Подсказка:</strong> <code>$obj-&gt;can($method)</code>, затем <code>$obj-&gt;$code(@args)</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub call_if_can {
+    my ($obj, $method, @args) = @_;
+    my $code = $obj-&gt;can($method) or return undef;
+    return $obj-&gt;$code(@args);
+}
+
+package Greeter;
+sub new { bless {}, shift }
+sub hello { my ($s, $name) = @_; return "Привет, $name" }
+
+package main;
+my $g = Greeter-&gt;new;
+print call_if_can($g, "hello", "Мир"), "\n";
+print defined call_if_can($g, "bye") ? "есть" : "метода нет", "\n";</code></pre>
+<p>Файл: <code>solutions/ch12_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 12.5. Композиция вместо наследования</h3>
+<p><strong>Условие:</strong> Класс <code>Logger</code> пишет сообщения с меткой времени. Класс <code>Service</code> «имеет» логгер и использует его в методе <code>run</code>. Не наследуйте <code>Service</code> от <code>Logger</code>.</p>
+<p><strong>Подсказка:</strong> В конструкторе <code>Service</code> создайте <code>Logger-&gt;new</code> и сохраните в атрибуте; вызовите <code>$self-&gt;{logger}-&gt;log(...)</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+package Logger;
+sub new { bless {}, shift }
+sub log {
+    my ($self, $msg) = @_;
+    print scalar(localtime), " $msg\n";
+}
+
+package Service;
+sub new {
+    my ($class, %args) = @_;
+    return bless { logger =&gt; $args{logger} // Logger-&gt;new }, $class;
+}
+sub run {
+    my $self = shift;
+    $self-&gt;{logger}-&gt;log("Сервис запущен");
+    return 1;
+}
+
+package main;
+my $s = Service-&gt;new;
+$s-&gt;run;</code></pre>
+<p>Файл: <code>solutions/ch12_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Библиотека»</h2>
+<p><strong>Задание:</strong> Реализуйте небольшую объектную модель библиотеки:</p>
+<ul>
+<li><code>Book</code> — атрибуты <code>title</code>, <code>author</code>, <code>year</code>, <code>isbn</code>; метод <code>describe()</code>;</li>
+<li><code>Reader</code> — имя и список взятых книг; методы <code>borrow($book)</code>, <code>give_back($book)</code>;</li>
+<li><code>Library</code> — каталог книг и читателей; методы <code>add_book</code>, <code>register_reader</code>, <code>lend($reader, $isbn)</code>, <code>find($query)</code>.</li>
+</ul>
+<p>Программа-пример должна добавлять книги, регистрировать читателя, выдавать и возвращать книгу, печатать отчёт. Используйте наследование там, где оно уместно (например, <code>EBook</code> — подкласс <code>Book</code> с дополнительным атрибутом <code>url</code>), и композицию — для логгера.</p>
+<p><strong>Подсказки:</strong> <code>bless</code>, <code>use parent</code>, хеши как индексы по ISBN, проверка <code>can</code>, <code>die</code> с понятными сообщениями, <code>Scalar::Util::blessed</code>.</p>
+<p><strong>Критерии:</strong> нельзя выдать уже выданную книгу; <code>give_back</code> проверяет, что книга действительно у читателя; поиск работает по части названия или автора; все классы в отдельных пакетах, есть <code>use strict; use warnings;</code>, пример запускается.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Добавьте в класс <code>Point</code> метод <code>distance_to($other)</code> и проверьте его на нескольких точках.</li>
+<li>Сделайте класс <code>Stack</code> с методами <code>push</code>, <code>pop</code>, <code>size</code>, <code>peek</code>; внутри используйте массив, а не хеш.</li>
+<li>Реализуйте <code>AUTOLOAD</code>-аксессоры для класса с хешем и сравните удобство с явными методами.</li>
+<li>Покажите, что произойдёт, если в <code>DESTROY</code> бросить исключение; предложите безопасный вариант.</li>
+<li>Перепишите один из классов на <code>Class::Tiny</code> или <code>Moo</code> и сравните объём кода.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 7. Сложные структуры данных</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch07">Глава 7. Сложные структуры данных</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Глава 6 объяснила, <em>что такое</em> ссылка. Эта глава — практикум: как строить, наполнять, обходить и печатать реальные многоуровневые структуры. Мы разберём четыре базовые комбинации: массив массивов (AoA), хеш массивов (HoA), массив хешей (AoH) и хеш хешей (HoH), а также «записи» — массивы хешей с фиксированным набором полей.</p>
+<p>Главный навык — научиться читать запись вида <code>$data{group}[2]{name}</code> слева направо: «в хеше <code>%data</code> по ключу <code>group</code> лежит ссылка на массив; его третий элемент — ссылка на хеш; в нём поле <code>name</code>». Каждая стрелка <code>-&gt;</code> между индексами необязательна, но первая стрелка после скаляра обязательна.</p>
+<p>Две классические ошибки: присвоить массив скаляру и получить <em>количество</em> элементов вместо ссылки, и сохранить <code>\@array</code> на переменную, которая переиспользуется в цикле, — тогда все элементы структуры указывают на одно и то же место. Лечатся они конструкторами <code>[ ... ]</code> и <code>{ ... }</code>.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Четыре способа ошибиться и один правильный</h3>
+<p>В <code>perldsc</code> разбираются две самые частые ошибки при построении массива массивов. Первая — случайно посчитать элементы вместо создания вложенного массива:</p>
+<pre><code>for my $i (1..10) {
+    my @array = somefunc($i);
+    $AoA[$i] = @array;      # НЕПРАВИЛЬНО: это количество элементов
+}
+
+# если нужно именно количество — скажите это явно:
+for my $i (1..10) {
+    my @array = somefunc($i);
+    $counts[$i] = scalar @array;
+}</code></pre>
+<p>Вторая ошибка — многократно брать ссылку на одну и ту же область памяти:</p>
+<pre><code>for my $i (1..10) {
+    @array = somefunc($i);      # @array объявлен снаружи цикла
+    $AoA[$i] = \@array;         # НЕПРАВИЛЬНО: все ссылки на одно место
+}</code></pre>
+<p>В результате все ссылки в <code>@AoA</code> указывают на один и тот же <code>@array</code>, и в них лежит то, что было записано последним. Это аналог ошибки в C, когда два указателя получают адрес одной статической структуры. Правильно — делать копию конструктором <code>[ ]</code>:</p>
+<pre><code>for my $i (1..10) {
+    @array = somefunc($i);
+    $AoA[$i] = [ @array ];     # новая ссылка на новую копию
+}</code></pre>
+<p>Квадратные скобки создают ссылку на <em>новый</em> массив с копией содержимого <code>@array</code> на момент присваивания. Похожая запись <code>$AoA[$i]-&gt;@* = @array;</code> работает иначе: если <code>$AoA[$i]</code> уже содержала ссылку, она будет переиспользована, и старый массив заменится. Поэтому для новичков безопаснее всегда использовать конструкторы <code>[ ]</code> и <code>{ }</code>.</p>
+<p>Любопытно, что внешне опасный вариант с <code>my</code> внутри цикла на самом деле корректен:</p>
+<pre><code>for my $i (1..10) {
+    my @array = somefunc($i);
+    $AoA[$i] = \@array;        # работает: my создаёт новую переменную каждую итерацию
+}</code></pre>
+<p><code>my</code> — оператор времени выполнения, поэтому на каждой итерации создаётся новая переменная. Но полагаться на это не стоит: код выглядит так, будто все ссылки ведут в одно место.</p>
+<p>Итог:</p>
+<pre><code>$AoA[$i] = [ @array ];     # обычно лучше всего
+$AoA[$i] = \@array;        # рискованно: как именно объявлен @array?
+$AoA[$i]-&gt;@* = @array;     # слишком хитро для большинства</code></pre>
+<p>Постфиксное разыменование <code>-&gt;@*</code> и «обрамляющее» <code>@{ ... }</code> эквивалентны:</p>
+<pre><code>$AoA[$i]-&gt;@* = @array;
+@{ $AoA[$i] } = @array;</code></pre>
+<p>Первая форма читается слева направо и не требует балансировки фигурных скобок; вторая встречается в старом коде.</p>
+
+<h3>Массив массивов: объявление и доступ</h3>
+<p>Простейшая двухуровневая структура — обычный массив <code>@AoA</code>, доступный по двум индексам:</p>
+<pre><code>use v5.10;
+
+@AoA = (
+    [ "fred", "barney", "pebbles", "bambam", "dino" ],
+    [ "george", "jane", "elroy", "judy" ],
+    [ "homer", "bart", "marge", "maggie" ],
+);
+say $AoA[2][1];   # bart</code></pre>
+<p>Внешние скобки — круглые, потому что мы присваиваем массиву. Если нужна не сама структура, а ссылка на неё, внешние скобки становятся квадратными, а доступ получает стрелку:</p>
+<pre><code>$ref_to_AoA = [
+    [ "fred", "barney" ],
+    [ "george", "jane" ],
+];
+say $ref_to_AoA-&gt;[1][0];   # george</code></pre>
+<p>В Perl массивы и ссылки на них не взаимозаменяемы, как в C. <code>$ref_to_AoA</code> — ссылка на массив, <code>@AoA</code> — сам массив. <code>$AoA[2]</code> — не массив, а ссылка на массив. Стрелку можно опускать только между соседними индексами; перед первым индексом у скаляра со ссылкой она обязательна:</p>
+<pre><code>$AoA[2][2]              # правильно
+$ref_to_AoA-&gt;[2][2]     # правильно
+$AoA[2]-&gt;[2]            # тоже правильно, но многословно
+$ref_to_AoA[2][2]       # НЕПРАВИЛЬНО: это @ref_to_AoA</code></pre>
+
+<h3>Как наполнять структуру по мере работы</h3>
+<p>Чтение из файла, где каждая строка — строка матрицы, а каждое слово — элемент:</p>
+<pre><code>while (&lt;&gt;) {
+    @tmp = split;
+    push @AoA, [ @tmp ];
+}
+
+# без временного массива:
+while (&lt;&gt;) {
+    push @AoA, [ split ];
+}</code></pre>
+<p>Загрузка из функции:</p>
+<pre><code>for $i (1 .. 10) {
+    @tmp = somefunc($i);
+    $AoA[$i] = [ @tmp ];
+}</code></pre>
+<p>Присваивание <code>$AoA[$i] = @tmp;</code> ошибочно: массив в скалярном контексте даёт количество элементов. Если строки известны заранее, можно обойтись без <code>push</code>:</p>
+<pre><code>my (@AoA, $i);
+for $i (0 .. 10) {
+    $AoA[$i] = [ split " ", scalar(&lt;&gt;) ];
+}</code></pre>
+<p>Добавление столбцов в матрицу — обычное присваивание; недостающие промежуточные элементы автоматически станут <code>undef</code>:</p>
+<pre><code>for $x (1 .. 10) {
+    for $y (1 .. 10) {
+        $AoA[$x][$y] = func($x, $y);
+    }
+}
+$AoA[3][20] += func2(3);   # создаст строку/столбец по необходимости</code></pre>
+<p>Дописать в конец существующей строки можно постфиксным разыменованием:</p>
+<pre><code>push $AoA[0]-&gt;@*, "wilma", "betty";</code></pre>
+
+<h3>Обход и печать</h3>
+<p>Один элемент печатается тривиально: <code>print $AoA[0][0];</code>. Но <code>print @AoA;</code> выведет только адреса ссылок — Perl не разыменовывает автоматически. Нужен цикл:</p>
+<pre><code>for $aref (@AoA) {
+    say "\t [ @$aref ],";
+}
+
+# с индексами
+for $i (0 .. $#AoA) {
+    say "\t elt $i is [ @{$AoA[$i]} ],";
+}</code></pre>
+<p>Для отладки удобно <code>Data::Dumper</code> (входит в стандартную поставку):</p>
+<pre><code>use Data::Dumper;
+print Dumper(\@AoA);</code></pre>
+
+<h3>Хеш массивов</h3>
+<p>Когда нужно группировать значения по ключу (страны → города, отделы → сотрудники), используют хеш, значения которого — ссылки на массивы:</p>
+<pre><code># объявление
+my %HoA = (
+    flintstones =&gt; [ "fred", "barney" ],
+    jetsons     =&gt; [ "george", "jane", "elroy" ],
+    simpsons    =&gt; [ "homer", "marge", "bart" ],
+);
+
+# наполнение из файла
+while (&lt;&gt;) {
+    chomp;
+    my ($family, $name) = split /,/;
+    push @{ $HoA{$family} }, $name;
+}
+
+# обход
+for my $family (sort keys %HoA) {
+    print "$family: ", join(", ", @{ $HoA{$family} }), "\n";
+}</code></pre>
+<p>Строка <code>push @{ $HoA{$family} }, $name;</code> работает, даже если ключа ещё нет: Perl создаёт пустой анонимный массив и кладёт ссылку в хеш. Это <strong>автовивификация</strong>.</p>
+
+<h3>Массив хешей</h3>
+<p>Типичная структура для записей: каждая запись — хеш с именованными полями, все записи — в массиве.</p>
+<pre><code>my @AoH = (
+    { name =&gt; "fred",   age =&gt; 30 },
+    { name =&gt; "barney", age =&gt; 35 },
+);
+
+push @AoH, { name =&gt; "wilma", age =&gt; 28 };
+
+for my $person (@AoH) {
+    print "$person-&gt;{name} is $person-&gt;{age}\n";
+}
+
+print $AoH[0]{name}, "\n";      # fred
+print $AoH[0]-&gt;{name}, "\n";    # то же</code></pre>
+<p>Внутри строки <code>"$person-&gt;{name}"</code> стрелка обязательна, иначе Perl попытается интерполировать <code>@person</code> или обратиться не туда.</p>
+
+<h3>Хеш хешей</h3>
+<pre><code>my %HoH = (
+    flintstones =&gt; {
+        husband =&gt; "fred",
+        wife    =&gt; "wilma",
+    },
+    jetsons =&gt; {
+        husband =&gt; "george",
+        wife    =&gt; "jane",
+    },
+);
+
+print $HoH{flintstones}{wife}, "\n";   # wilma
+
+for my $family (sort keys %HoH) {
+    for my $role (sort keys %{ $HoH{$family} }) {
+        print "$family $role = $HoH{$family}{$role}\n";
+    }
+}</code></pre>
+
+<h3>Записи со сложными полями</h3>
+<p>Поля записи сами могут быть ссылками. Например, у сотрудника есть имя, оклад и список детей:</p>
+<pre><code>my @employees = (
+    {
+        name   =&gt; "Alice",
+        salary =&gt; 5000,
+        kids   =&gt; [ "Bob", "Carol" ],
+    },
+    {
+        name   =&gt; "Dave",
+        salary =&gt; 4200,
+        kids   =&gt; [],
+    },
+);
+
+for my $e (@employees) {
+    my $kids = @{ $e-&gt;{kids} } ? join(", ", @{ $e-&gt;{kids} }) : "нет";
+    printf "%-6s %6d  дети: %s\n", $e-&gt;{name}, $e-&gt;{salary}, $kids;
+}</code></pre>
+
+<h3>Срезы и сортировка</h3>
+<p>Срезы работают на любом уровне вложенности. Для массива массивов срез строки — это срез внутреннего массива:</p>
+<pre><code>my @row = @{ $AoA[1] }[1 .. 3];       # элементы 1..3 второй строки
+my @col = map { $_-&gt;[2] } @AoA;        # третий столбец</code></pre>
+<p>Сортировка массива хешей выполняется по полю через <code>$a</code> и <code>$b</code>:</p>
+<pre><code>my @by_age = sort { $a-&gt;{age} &lt;=&gt; $b-&gt;{age} } @AoH;
+my @by_name = sort { $a-&gt;{name} cmp $b-&gt;{name} } @AoH;</code></pre>
+<p>Сортировка хеша хешей — сначала по внешнему ключу, затем по внутреннему:</p>
+<pre><code>for my $family (sort keys %HoH) {
+    for my $role (sort keys %{ $HoH{$family} }) { ... }
+}</code></pre>
+
+<h3>Отладка структур</h3>
+<p>Три инструмента, которые экономят часы:</p>
+<pre><code>use Data::Dumper;
+$Data::Dumper::Sortkeys = 1;
+print Dumper(\%HoH);
+
+use Data::Dumper::Concise;   # если установлен — компактнее
+print Dumper(\@AoA);
+
+# без модулей: рекурсивный обход
+sub dump_it {
+    my ($v, $indent) = @_;
+    $indent //= 0;
+    if (ref $v eq 'HASH') {
+        for my $k (sort keys %$v) {
+            print " " x $indent, "$k:\n";
+            dump_it($v-&gt;{$k}, $indent + 2);
+        }
+    } elsif (ref $v eq 'ARRAY') {
+        for my $i (0 .. $#$v) {
+            print " " x $indent, "[$i]\n";
+            dump_it($v-&gt;[$i], $indent + 2);
+        }
+    } else {
+        print " " x $indent, (defined $v ? $v : 'undef'), "\n";
+    }
+}</code></pre>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Отчёт по сотрудникам (массив хешей)</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my @staff = (
+    { name =&gt; "Анна",  dept =&gt; "IT",      salary =&gt; 120000 },
+    { name =&gt; "Борис", dept =&gt; "Sales",   salary =&gt; 90000  },
+    { name =&gt; "Вера",  dept =&gt; "IT",      salary =&gt; 130000 },
+    { name =&gt; "Глеб",  dept =&gt; "Support", salary =&gt; 70000  },
+);
+
+my %by_dept;
+for my $p (@staff) {
+    push @{ $by_dept{ $p-&gt;{dept} } }, $p;
+}
+
+for my $dept (sort keys %by_dept) {
+    my $total = 0;
+    $total += $_-&gt;{salary} for @{ $by_dept{$dept} };
+    printf "%-8s сотрудников: %d, фонд: %d\n",
+        $dept, scalar @{ $by_dept{$dept} }, $total;
+}</code></pre>
+
+<h3>Пример 2. Матрица: транспонирование и сумма</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my @m = (
+    [1, 2, 3],
+    [4, 5, 6],
+);
+
+my @t;
+for my $i (0 .. $#m) {
+    for my $j (0 .. $#{ $m[$i] }) {
+        $t[$j][$i] = $m[$i][$j];
+    }
+}
+
+for my $row (@t) {
+    print join(" ", @$row), "\n";
+}
+# 1 4
+# 2 5
+# 3 6</code></pre>
+
+<h3>Пример 3. Конфигурация на хеше хешей</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my %config = (
+    database =&gt; { host =&gt; "localhost", port =&gt; 5432 },
+    cache    =&gt; { host =&gt; "localhost", port =&gt; 6379 },
+);
+
+# объединение настроек: значения по умолчанию + переопределения
+my %defaults = (host =&gt; "127.0.0.1", port =&gt; 0, timeout =&gt; 30);
+
+for my $service (keys %config) {
+    my %merged = (%defaults, %{ $config{$service} });
+    print "$service: $merged{host}:$merged{port}, timeout=$merged{timeout}\n";
+}</code></pre>
+
+<h3>Пример 4. Группировка слов по длине</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my @words = qw(кот дом окно дерево лес река программирование);
+my %by_len;
+
+for my $w (@words) {
+    push @{ $by_len{ length($w) } }, $w;
+}
+
+for my $len (sort { $a &lt;=&gt; $b } keys %by_len) {
+    printf "%2d: %s\n", $len, join(", ", @{ $by_len{$len} });
+}</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Создать массив массивов</td><td><code>my @a = ([1,2],[3,4]);</code></td></tr>
+<tr><td>Доступ к элементу</td><td><code>$a[1][0]</code></td></tr>
+<tr><td>Добавить строку</td><td><code>push @a, [5,6];</code></td></tr>
+<tr><td>Сгруппировать по ключу</td><td><code>push @{ $h{$k} }, $v;</code></td></tr>
+<tr><td>Обойти хеш массивов</td><td><code>for my $k (keys %h) { @{ $h{$k} } }</code></td></tr>
+<tr><td>Отсортировать записи</td><td><code>sort { $a-&gt;{f} cmp $b-&gt;{f} } @list</code></td></tr>
+<tr><td>Транспонировать матрицу</td><td><code>$t[$j][$i] = $m[$i][$j];</code></td></tr>
+<tr><td>Напечатать структуру</td><td><code>print Dumper(\%h);</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong>Массив в скалярном контексте — это количество.</strong> <code>$x = @a</code> даёт число элементов, а не ссылку. Для ссылки — <code>\@a</code> или <code>[@a]</code>.</li>
+<li><strong><code>\@array</code> в цикле.</strong> Если <code>@array</code> объявлен снаружи, все ссылки будут указывать на одно место. Используйте <code>[ @array ]</code>.</li>
+<li><strong>Первая стрелка обязательна.</strong> <code>$ref-&gt;[0]</code>, а не <code>$ref[0]</code>: второе — элемент массива <code>@ref</code>.</li>
+<li><strong>Стрелки между индексами можно опускать.</strong> <code>$a[1][2]{name}</code> — нормально. Но не злоупотребляйте: длинные цепочки трудно читать.</li>
+<li><strong>Интерполяция требует стрелки.</strong> <code>"$p-&gt;{name}"</code> работает, <code>"$p{name}"</code> — нет.</li>
+<li><strong>Автовивификация создаёт уровни.</strong> Чтение <code>$h{a}{b}</code> может создать <code>$h{a}</code>. Для проверки — <code>exists $h{a} &amp;&amp; exists $h{a}{b}</code>.</li>
+<li><strong><code>each</code> и вложенные циклы.</strong> Один хеш нельзя обходить двумя вложенными <code>each</code> одновременно — используйте <code>keys</code>.</li>
+<li><strong>Сортировка по нескольким полям.</strong> Комбинируйте сравнения: <code>$a-&gt;{dept} cmp $b-&gt;{dept} || $a-&gt;{name} cmp $b-&gt;{name}</code>.</li>
+<li><strong>Глубокая копия.</strong> <code>[@$ref]</code> копирует только верхний уровень. Для вложенных структур нужен <code>Storable::dclone</code> или рекурсия.</li>
+<li><strong><code>Data::Dumper</code> и циклы.</strong> Взаимные ссылки печатаются как <code>$VAR1</code>; это нормально, но не пытайтесь разыменовать их вручную.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 7.1. Таблица оценок</h3>
+<p><strong>Условие:</strong> Дан хеш «студент → массив оценок». Выведите каждого студента, его средний балл и статус («отлично» при среднем ≥ 4.5, «хорошо» при ≥ 3.5, иначе «нужно подтянуть»).</p>
+<p><strong>Подсказка:</strong> <code>sum / @{ $h{$name} }</code>, сортировка ключей, <code>printf "%.2f"</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my %grades = (
+    Анна  =&gt; [5, 4, 5, 5],
+    Борис =&gt; [3, 4, 3],
+    Вера  =&gt; [5, 5, 5],
+);
+
+for my $name (sort keys %grades) {
+    my @g = @{ $grades{$name} };
+    my $avg = 0;
+    $avg += $_ for @g;
+    $avg /= @g;
+    my $status = $avg &gt;= 4.5 ? "отлично"
+               : $avg &gt;= 3.5 ? "хорошо"
+               : "нужно подтянуть";
+    printf "%-6s %.2f  %s\n", $name, $avg, $status;
+}</code></pre>
+<p>Файл: <code>solutions/ch07_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 7.2. Инвентарь по категориям</h3>
+<p><strong>Условие:</strong> Дан массив хешей <code>{ category, item, qty }</code>. Постройте хеш «категория → хеш товаров с количеством», суммируя повторяющиеся товары.</p>
+<p><strong>Подсказка:</strong> <code>$stock{$cat}{$item} += $qty;</code></p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @rows = (
+    { category =&gt; "fruit", item =&gt; "apple",  qty =&gt; 10 },
+    { category =&gt; "fruit", item =&gt; "apple",  qty =&gt; 5  },
+    { category =&gt; "fruit", item =&gt; "pear",   qty =&gt; 7  },
+    { category =&gt; "veg",   item =&gt; "carrot", qty =&gt; 3  },
+);
+
+my %stock;
+for my $r (@rows) {
+    $stock{ $r-&gt;{category} }{ $r-&gt;{item} } += $r-&gt;{qty};
+}
+
+for my $cat (sort keys %stock) {
+    print "$cat:\n";
+    for my $item (sort keys %{ $stock{$cat} }) {
+        print "  $item = $stock{$cat}{$item}\n";
+    }
+}</code></pre>
+<p>Файл: <code>solutions/ch07_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 7.3. Транспонирование матрицы</h3>
+<p><strong>Условие:</strong> Дана прямоугольная матрица (массив ссылок на массивы). Постройте транспонированную матрицу без предположения о квадратности.</p>
+<p><strong>Подсказка:</strong> Внешний цикл по столбцам, внутренний — по строкам; аккуратно с <code>$#</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @m = (
+    [1, 2, 3],
+    [4, 5, 6],
+);
+
+my $cols = @{ $m[0] };
+my @t;
+for my $j (0 .. $cols - 1) {
+    for my $i (0 .. $#m) {
+        $t[$j][$i] = $m[$i][$j];
+    }
+}
+
+for my $row (@t) {
+    print join(" ", @$row), "\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch07_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 7.4. Меню и подменю</h3>
+<p><strong>Условие:</strong> Создайте хеш хешей, описывающий меню: <code>File =&gt; { New =&gt; ..., Open =&gt; ... }</code>. Выведите его в виде дерева с отступами.</p>
+<p><strong>Подсказка:</strong> <code>keys %{ $menu{$section} }</code>, отступ через <code>" " x 4</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my %menu = (
+    File =&gt; {
+        New  =&gt; "Ctrl+N",
+        Open =&gt; "Ctrl+O",
+        Exit =&gt; "Ctrl+Q",
+    },
+    Edit =&gt; {
+        Copy  =&gt; "Ctrl+C",
+        Paste =&gt; "Ctrl+V",
+    },
+);
+
+for my $section (sort keys %menu) {
+    print "$section\n";
+    for my $item (sort keys %{ $menu{$section} }) {
+        print "    $item ($menu{$section}{$item})\n";
+    }
+}</code></pre>
+<p>Файл: <code>solutions/ch07_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 7.5. Топ-N по полю</h3>
+<p><strong>Условие:</strong> Дан массив хешей с полями <code>name</code> и <code>score</code>. Выведите три записи с наибольшим score, отсортировав по убыванию.</p>
+<p><strong>Подсказка:</strong> <code>sort { $b-&gt;{score} &lt;=&gt; $a-&gt;{score} } @list</code>, затем срез <code>@sorted[0 .. 2]</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @players = (
+    { name =&gt; "A", score =&gt; 50 },
+    { name =&gt; "B", score =&gt; 90 },
+    { name =&gt; "C", score =&gt; 70 },
+    { name =&gt; "D", score =&gt; 80 },
+);
+
+my @sorted = sort { $b-&gt;{score} &lt;=&gt; $a-&gt;{score} } @players;
+for my $p (@sorted[0 .. 2]) {
+    print "$p-&gt;{name}: $p-&gt;{score}\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch07_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Анализ CSV-продаж»</h2>
+<p><strong>Задание:</strong> Дан CSV-файл с заголовком <code>date,manager,region,amount</code>. Напишите скрипт, который:</p>
+<ul>
+<li>читает файл построчно и складывает записи в массив хешей;</li>
+<li>считает общую сумму и количество продаж;</li>
+<li>строит хеш «менеджер → сумма» и хеш «регион → массив сумм»;</li>
+<li>выводит отчёт: топ-3 менеджера, средний чек по регионам, общую сумму;</li>
+<li>корректно обрабатывает пустые строки и нечисловые суммы.</li>
+</ul>
+<p><strong>Подсказки:</strong> <code>split /,/, $line</code>, <code>push @rows, { ... }</code>, <code>$sum{$m} += $amount</code>, <code>sort { $sum{$b} &lt;=&gt; $sum{$a} } keys %sum</code>, проверка <code>$amount =~ /^\d+(?:\.\d+)?$/</code>.</p>
+<p><strong>Критерии:</strong> структура данных осмысленна, отчёт читаем, ошибки ввода не роняют программу, используется <code>use strict; use warnings;</code>.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Постройте хеш хешей «год → месяц → сумма» из списка дат и сумм.</li>
+<li>Реализуйте рекурсивный обход произвольной структуры с выводом путей вида <code>a.b[0].c</code>.</li>
+<li>Сравните два массива хешей по ключу <code>id</code> и найдите записи, присутствующие только в одном из них.</li>
+<li>Отсортируйте хеш хешей по значению внутреннего поля, не теряя внешние ключи.</li>
+<li>Сделайте «pivot»: из массива записей <code>{region, product, amount}</code> получите таблицу «регион × товар».</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

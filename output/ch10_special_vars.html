@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 10. Специальные переменные</title>
+<script src="book.js" defer></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch10">Глава 10. Специальные переменные</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Perl предоставляет набор «магических» переменных с именами из знаков препинания: <code>$_</code>, <code>@_</code>, <code>$/</code>, <code>$\</code>, <code>$!</code>, <code>$@</code>, <code>$?</code>, <code>$1</code>, <code>@-</code>, <code>%+</code>, <code>@ARGV</code>, <code>%ENV</code>, <code>@INC</code>, <code>%SIG</code> и другие. Они управляют поведением встроенных функций, хранят результат последней операции и состояние интерпретатора.</p>
+<p>Большинство из них глобальны, поэтому временные изменения делают через <code>local</code>: <code>local $/ = undef;</code> — и после выхода из блока значение восстановится. Для читаемости можно подключить <code>use English;</code>, который даёт длинные имена (<code>$INPUT_RECORD_SEPARATOR</code>, <code>$OS_ERROR</code> и т.п.).</p>
+<p>Самое важное на практике: <code>$_</code> — аргумент по умолчанию; <code>@_</code> — аргументы подпрограммы; <code>$/</code> — разделитель записей; <code>$\</code> — разделитель вывода; <code>$.</code> — номер строки; <code>$!</code>, <code>$@</code>, <code>$?</code> — ошибки; <code>$0</code>, <code>@ARGV</code>, <code>%ENV</code>, <code>@INC</code>, <code>%INC</code>, <code>$^O</code>, <code>$^V</code> — окружение и версия; <code>$1</code>, <code>@-</code>, <code>@+</code>, <code>%+</code> — результаты регулярных выражений.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Синтаксис имён специальных переменных</h3>
+<p>Имена специальных переменных состоят из знаков препинания или из <code>^</code> и буквы: <code>$^O</code>, <code>${^MATCH}</code>. Внутри строк с интерполяцией их иногда нужно заключать в фигурные скобки: <code>"${^MATCH}"</code>, <code>"${^PREMATCH}"</code>. Длинные английские псевдонимы подключаются модулем <code>English</code>:</p>
+<pre><code>use English;
+
+print $OS_ERROR;              # то же, что $!
+print $INPUT_RECORD_SEPARATOR # то же, что $/
+print $PROCESS_ID;            # то же, что $$</code></pre>
+<p>Не все длинные имена удобны, и не все короткие имеют длинный аналог; в учебном коде чаще используют короткие с комментарием.</p>
+
+<h3><code>$_</code> — аргумент по умолчанию</h3>
+<p><code>$_</code> — «пространство ввода и поиска по умолчанию». Следующие пары эквивалентны:</p>
+<pre><code>while (&lt;&gt;) {...}          # эквивалентно только в while!
+while (defined($_ = &lt;&gt;)) {...}
+
+/^Subject:/                # то же, что $_ =~ /^Subject:/
+tr/a-z/A-Z/                # то же, что $_ =~ tr/a-z/A-Z/
+chomp                      # то же, что chomp($_)</code></pre>
+<p>Perl подставляет <code>$_</code> по умолчанию во многие функции: <code>abs</code>, <code>chomp</code>, <code>chop</code>, <code>chr</code>, <code>cos</code>, <code>defined</code>, <code>eval</code>, <code>exp</code>, <code>fc</code>, <code>glob</code>, <code>hex</code>, <code>int</code>, <code>lc</code>, <code>lcfirst</code>, <code>length</code>, <code>log</code>, <code>lstat</code>, <code>mkdir</code>, <code>oct</code>, <code>ord</code>, <code>pos</code>, <code>print</code>, <code>printf</code>, <code>quotemeta</code>, <code>readlink</code>, <code>readpipe</code>, <code>ref</code>, <code>require</code>, <code>reverse</code> (в скалярном контексте), <code>rmdir</code>, <code>say</code>, <code>sin</code>, <code>split</code> (второй аргумент), <code>sqrt</code>, <code>stat</code>, <code>study</code>, <code>uc</code>, <code>ucfirst</code>, <code>unlink</code>, <code>unpack</code>.</p>
+<p>Также <code>$_</code> используется: всеми файловыми проверками (кроме <code>-t</code>, которая по умолчанию проверяет STDIN); операциями <code>m//</code>, <code>s///</code>, <code>tr///</code> без <code>=~</code>; переменной цикла <code>foreach</code> без явного имени; неявным итератором <code>grep</code> и <code>map</code>; переменной <code>given</code>; местом для очередной строки при чтении в условии <code>while</code>.</p>
+<p><code>$_</code> — глобальная переменная. С Perl 5.10 по 5.24 существовал экспериментальный <code>my $_</code>, но он удалён и теперь является фатальной ошибкой.</p>
+
+<h3><code>@_</code> — аргументы подпрограммы</h3>
+<p>Внутри подпрограммы <code>@_</code> содержит переданные параметры; это также массив по умолчанию для <code>pop</code> и <code>shift</code>. Элементы <code>@_</code> — псевдонимы фактических аргументов, поэтому изменение <code>$_[0]</code> меняет значение у вызывающего. Подробнее — в главе 5.</p>
+<pre><code>sub sum {
+    my $total = 0;
+    $total += $_ for @_;
+    return $total;
+}
+print sum(1, 2, 3), "\n";   # 6</code></pre>
+
+<h3>Разделители и форматирование вывода</h3>
+<table class="cookbook-table">
+<tr><th>Переменная</th><th>Смысл</th><th>По умолчанию</th></tr>
+<tr><td><code>$/</code></td><td>разделитель входных записей</td><td><code>"\n"</code></td></tr>
+<tr><td><code>$\</code></td><td>разделитель, добавляемый после каждого <code>print</code></td><td><code>undef</code></td></tr>
+<tr><td><code>$,</code></td><td>разделитель между аргументами <code>print</code></td><td><code>undef</code></td></tr>
+<tr><td><code>$"</code></td><td>разделитель элементов массива при интерполяции</td><td><code>" "</code></td></tr>
+<tr><td><code>$;</code></td><td>разделитель индексов в эмуляции многомерных хешей</td><td><code>"\034"</code></td></tr>
+<tr><td><code>$.</code></td><td>номер текущей строки последнего дескриптора</td><td>—</td></tr>
+<tr><td><code>$|</code></td><td>автосброс буфера вывода (1 — сбрасывать)</td><td>0</td></tr>
+</table>
+<p><code>$/</code> — строка, а не регулярное выражение. Значение <code>undef</code> включает режим «прочитать весь файл» (slurp), <code>""</code> — режим абзацев (пустая строка как разделитель), <code>"\n\n"</code> — другой режим абзацев. Изменяйте его локально:</p>
+<pre><code>{
+    local $/;              # slurp
+    my $whole = &lt;$fh&gt;;
+}
+
+{
+    local $/ = "";         # режим абзацев
+    while (&lt;$fh&gt;) { ... }
+}</code></pre>
+<p><code>$\</code> добавляется к каждому <code>print</code>. Это удобно, но опасно: если не локализовать, значение «утечёт» в другие функции.</p>
+<pre><code>{
+    local $\ = "\n";
+    print "строка";        # напечатает с переводом строки
+}</code></pre>
+<p><code>$.</code> — номер строки последнего прочитанного дескриптора. При закрытии файла сбрасывается; при повторном открытии без <code>close</code> — нет. <code>local $. </code> локализует не счётчик файла, а привязку к дескриптору.</p>
+
+<h3>Аргументы, окружение, загрузка модулей</h3>
+<table class="cookbook-table">
+<tr><th>Переменная</th><th>Смысл</th></tr>
+<tr><td><code>@ARGV</code></td><td>аргументы командной строки (без имени программы)</td></tr>
+<tr><td><code>$ARGV</code></td><td>имя текущего файла при чтении <code>&lt;&gt;</code></td></tr>
+<tr><td><code>$0</code></td><td>имя запущенной программы</td></tr>
+<tr><td><code>%ENV</code></td><td>переменные окружения</td></tr>
+<tr><td><code>@INC</code></td><td>каталоги поиска модулей</td></tr>
+<tr><td><code>%INC</code></td><td>уже загруженные модули и их пути</td></tr>
+<tr><td><code>$^O</code></td><td>имя операционной системы (например, <code>MSWin32</code>, <code>linux</code>)</td></tr>
+<tr><td><code>$^V</code></td><td>версия Perl как объект version</td></tr>
+<tr><td><code>$]</code></td><td>версия Perl числом, например <code>5.036000</code></td></tr>
+<tr><td><code>$^X</code></td><td>путь к исполняемому файлу Perl</td></tr>
+<tr><td><code>$$</code></td><td>PID процесса</td></tr>
+<tr><td><code>$^T</code></td><td>время старта скрипта (epoch)</td></tr>
+</table>
+<pre><code>print "Программа: $0\n";
+print "Аргументов: ", scalar @ARGV, "\n";
+print "ОС: $^O, Perl: $^V\n";
+
+for my $i (0 .. $#ARGV) {
+    print "  [$i] $ARGV[$i]\n";
+}
+
+$ENV{MY_APP_MODE} = "debug";       # изменит окружение дочерних процессов
+print "PATH=$ENV{PATH}\n";
+
+push @INC, "./lib";                # добавить каталог поиска модулей
+print "Загружено модулей: ", scalar keys %INC, "\n";</code></pre>
+<p><code>@ARGV</code> можно изменять: <code>&lt;&gt;</code> читает файлы, перечисленные в <code>@ARGV</code>, а <code>shift @ARGV</code> забирает очередной аргумент. Если аргументов нет, <code>&lt;&gt;</code> читает STDIN.</p>
+
+<h3>Ошибки и результаты</h3>
+<table class="cookbook-table">
+<tr><th>Переменная</th><th>Смысл</th></tr>
+<tr><td><code>$!</code></td><td>ошибка последнего системного вызова (errno), в числовом контексте — номер</td></tr>
+<tr><td><code>$@</code></td><td>ошибка последнего <code>eval</code> (пустая строка, если ошибки не было)</td></tr>
+<tr><td><code>$?</code></td><td>статус последнего дочернего процесса или <code>system</code></td></tr>
+<tr><td><code>$^E</code></td><td>расширенная ошибка ОС (например, Windows)</td></tr>
+<tr><td><code>${^CHILD_ERROR_NATIVE}</code></td><td>нативный код ошибки дочернего процесса</td></tr>
+</table>
+<pre><code>open(my $fh, "&lt;", $file) or die "Не могу открыть $file: $!";
+eval { risky(); 1 } or warn "Ошибка: $@";
+
+system("some_command");
+if ($? == -1) {
+    print "Не удалось запустить: $!\n";
+} elsif ($? &amp; 127) {
+    printf "Убит сигналом %d\n", $? &amp; 127;
+} else {
+    printf "Код выхода: %d\n", $? &gt;&gt; 8;
+}</code></pre>
+<p><code>$!</code> в строковом контексте даёт сообщение, в числовом — номер errno. <code>$@</code> после успешного <code>eval</code> — пустая строка, но будьте осторожны: <code>eval</code> может вернуть ложное значение без ошибки. Проверяйте <code>$@</code> отдельно:</p>
+<pre><code>my $ok = eval { may_return_false(); 1 };
+if (!$ok) {
+    print "Исключение: $@" if $@;
+}</code></pre>
+
+<h3>Переменные регулярных выражений</h3>
+<table class="cookbook-table">
+<tr><th>Переменная</th><th>Смысл</th></tr>
+<tr><td><code>$1, $2, …</code></td><td>захваченные группы</td></tr>
+<tr><td><code>$&amp;</code></td><td>всё совпадение</td></tr>
+<tr><td><code>$`</code></td><td>текст до совпадения</td></tr>
+<tr><td><code>$'</code></td><td>текст после совпадения</td></tr>
+<tr><td><code>${^MATCH}</code></td><td>совпадение при использовании <code>/p</code></td></tr>
+<tr><td><code>$+</code></td><td>последняя успешно сработавшая группа</td></tr>
+<tr><td><code>$^N</code></td><td>последняя закрывшаяся группа</td></tr>
+<tr><td><code>@-</code></td><td>начальные позиции групп; <code>$-[0]</code> — начало совпадения</td></tr>
+<tr><td><code>@+</code></td><td>конечные позиции групп; <code>$+[0]</code> — конец совпадения</td></tr>
+<tr><td><code>%+</code></td><td>именованные группы</td></tr>
+<tr><td><code>%{^CAPTURE}</code></td><td>все группы по номерам</td></tr>
+<tr><td><code>$^R</code></td><td>результат последнего <code>(?{...})</code></td></tr>
+</table>
+<pre><code>my $s = "2024-03-15";
+if ($s =~ /(?&lt;y&gt;\d{4})-(?&lt;m&gt;\d{2})-(?&lt;d&gt;\d{2})/) {
+    print "Год: $+{y}\n";
+    print "Совпадение: $&amp; (позиции $-[0]..$+[0])\n";
+    print "До: $`\n";
+    print "После: $'\n";
+}</code></pre>
+<p>В Perl 5.18 и раньше использование <code>$&amp;</code>, <code>$`</code>, <code>$'</code> замедляло <em>все</em> регулярные выражения в программе. Начиная с 5.20 замедления нет. Эквиваленты без магии:</p>
+<pre><code>substr($s, 0, $-[0])                       # $`
+substr($s, $-[0], $+[0] - $-[0])           # $&amp;
+substr($s, $+[0])                          # $'</code></pre>
+
+<h3>Дескрипторы и состояние интерпретатора</h3>
+<table class="cookbook-table">
+<tr><th>Переменная</th><th>Смысл</th></tr>
+<tr><td><code>ARGV</code></td><td>специальный дескриптор, перебирающий файлы из <code>@ARGV</code></td></tr>
+<tr><td><code>ARGVOUT</code></td><td>выходной файл при редактировании на месте (<code>-i</code>)</td></tr>
+<tr><td><code>$^I</code></td><td>суффикс резервной копии при <code>-i</code></td></tr>
+<tr><td><code>%SIG</code></td><td>обработчики сигналов</td></tr>
+<tr><td><code>$^W</code></td><td>флаг предупреждений (устарел, используйте <code>use warnings</code>)</td></tr>
+<tr><td><code>${^GLOBAL_PHASE}</code></td><td>текущая фаза: <code>START</code>, <code>RUN</code>, <code>END</code> и др.</td></tr>
+<tr><td><code>$^C</code></td><td>идёт ли компиляция</td></tr>
+<tr><td><code>$^S</code></td><td>выполняется ли код внутри <code>eval</code></td></tr>
+</table>
+<pre><code>$SIG{INT} = sub { die "Прервано пользователем\n" };
+$SIG{__WARN__} = sub { print STDERR "WARN: @_" };</code></pre>
+<p>Локальные обработчики сигналов задавайте через <code>local %SIG</code> или <code>local $SIG{INT}</code>, чтобы не влиять на остальную программу.</p>
+
+<h3>Устаревшие и удалённые переменные</h3>
+<p>Часть переменных устарела: <code>$*</code> (многострочный режим), <code>$#</code> (формат чисел), <code>$^L</code> (form feed) и другие. Не используйте их в новом коде; для многострочности есть <code>/m</code>, для формата чисел — <code>sprintf</code>. Полный список — в разделе «Deprecated and removed variables» документа <code>perlvar</code>.</p>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Разбор <code>@ARGV</code></h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $verbose = 0;
+my @files;
+
+while (my $arg = shift @ARGV) {
+    if ($arg eq "-v") {
+        $verbose = 1;
+    } elsif ($arg eq "--") {
+        push @files, @ARGV;
+        last;
+    } else {
+        push @files, $arg;
+    }
+}
+
+print "Программа: $0\n";
+print "Режим: ", ($verbose ? "подробный" : "обычный"), "\n";
+print "Файлы: @files\n";</code></pre>
+
+<h3>Пример 2. Окружение и платформа</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+printf "ОС: %s\n", $^O;
+printf "Perl: %s (%s)\n", $^V, $];
+printf "PID: %d\n", $$;
+printf "Старт: %s", scalar localtime $^T;
+
+for my $key (sort qw(HOME PATH TEMP USERNAME)) {
+    my $val = $ENV{$key} // "(не задано)";
+    print "$key = $val\n";
+}</code></pre>
+
+<h3>Пример 3. Slurp и разделители</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use File::Temp qw(tempfile);
+
+my ($tmp, $file) = tempfile(UNLINK =&gt; 1);
+print $tmp "строка 1\nстрока 2\nстрока 3\n";
+close $tmp;
+
+open(my $fh, "&lt;", $file) or die $!;
+
+{
+    local $/;                # slurp: весь файл одной строкой
+    my $all = &lt;$fh&gt;;
+    print "Символов: ", length($all), "\n";
+}
+close $fh;
+
+open(my $fh2, "&lt;", $file) or die $!;
+{
+    local $\ = "\n";         # добавлять \n к каждому print
+    local $, = " | ";        # разделитель аргументов print
+    while (&lt;$fh2&gt;) {
+        chomp;
+        print $., $_;        # номер строки и текст
+    }
+}
+close $fh2;</code></pre>
+
+<h3>Пример 4. Позиции совпадений</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $text = "Имя: Анна, возраст: 30";
+if ($text =~ /Имя:\s*(\w+),\s*возраст:\s*(\d+)/) {
+    print "Имя: $1\n";
+    print "Возраст: $2\n";
+    printf "Совпадение с %d по %d\n", $-[0], $+[0];
+    printf "Группа 1: %d..%d\n", $-[1], $+[1];
+    print "До:  '$`'\n";
+    print "После: '$''\n";
+}</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Прочитать весь файл</td><td><code>local $/; my $s = &lt;$fh&gt;;</code></td></tr>
+<tr><td>Добавить <code>\n</code> к print</td><td><code>local $\ = "\n";</code></td></tr>
+<tr><td>Разделитель аргументов print</td><td><code>local $, = ", ";</code></td></tr>
+<tr><td>Номер строки</td><td><code>$.</code></td></tr>
+<tr><td>Текст ошибки</td><td><code>$!</code></td></tr>
+<tr><td>Ошибка eval</td><td><code>$@</code></td></tr>
+<tr><td>Код возврата команды</td><td><code>$? &gt;&gt; 8</code></td></tr>
+<tr><td>Аргументы скрипта</td><td><code>@ARGV</code></td></tr>
+<tr><td>Переменная окружения</td><td><code>$ENV{HOME}</code></td></tr>
+<tr><td>Позиция совпадения</td><td><code>$-[0]</code>, <code>$+[0]</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong>Специальные переменные глобальны.</strong> Меняете <code>$/</code>, <code>$\</code>, <code>$,</code> — делайте это через <code>local</code>, иначе значение останется после выхода из функции.</li>
+<li><strong><code>local</code> не создаёт новую переменную.</strong> Он временно подменяет значение глобальной; для приватных данных используйте <code>my</code>.</li>
+<li><strong><code>$_</code> легко перетереть.</strong> Вложенные циклы и вызовы функций могут изменить <code>$_</code>; сохраняйте его в локальную переменную.</li>
+<li><strong><code>@_</code> — псевдонимы.</strong> Изменение <code>$_[0]</code> меняет аргумент; для копии — <code>my ($x) = @_;</code>.</li>
+<li><strong><code>$!</code> меняется при каждом системном вызове.</strong> Сохраните его сразу: <code>my $err = $!;</code>, иначе следующая операция перезапишет значение.</li>
+<li><strong><code>$@</code> и ложный результат <code>eval</code>.</strong> Проверяйте <code>$@</code> отдельно от возвращаемого значения.</li>
+<li><strong><code>$?</code> — не просто код выхода.</strong> Младшие 7 бит — сигнал, старшие — код; используйте <code>$? &gt;&gt; 8</code> и <code>$? &amp; 127</code>.</li>
+<li><strong><code>$/ = ""</code> — режим абзацев.</strong> Это не «пустая строка как разделитель» в обычном смысле; читайте документацию.</li>
+<li><strong><code>$\</code> и <code>$,</code> влияют на все <code>print</code> в области видимости.</strong> Это частая причина «лишних» переводов строк.</li>
+<li><strong>Длинные имена <code>English</code>.</strong> <code>use English</code> импортирует много имён; <code>use English qw(-no_match_vars)</code> отключает медленные <code>$&amp;</code>-переменные.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 10.1. Параметры командной строки</h3>
+<p><strong>Условие:</strong> Напишите скрипт, который принимает <code>-n N</code> (количество) и список слов, затем печатает первые N слов. Если <code>-n</code> не задан, печатает все.</p>
+<p><strong>Подсказка:</strong> <code>shift @ARGV</code>, сравнение <code>eq</code>, <code>splice</code> или срез.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my $n;
+if (@ARGV &gt;= 2 &amp;&amp; $ARGV[0] eq "-n") {
+    shift @ARGV;
+    $n = shift @ARGV;
+}
+$n //= scalar @ARGV;
+my @words = @ARGV[0 .. ($n - 1 &lt; $#ARGV ? $n - 1 : $#ARGV)];
+print "$_\n" for @words;</code></pre>
+<p>Файл: <code>solutions/ch10_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 10.2. Информация о среде</h3>
+<p><strong>Условие:</strong> Выведите ОС, версию Perl, PID, текущий каталог и значение <code>PATH</code>. Если <code>PATH</code> не задан, выведите предупреждение.</p>
+<p><strong>Подсказка:</strong> <code>$^O</code>, <code>$^V</code>, <code>$$</code>, <code>Cwd::getcwd</code>, <code>$ENV{PATH}</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+use Cwd qw(getcwd);
+
+print "OS: $^O\n";
+print "Perl: $^V\n";
+print "PID: $$\n";
+print "CWD: ", getcwd(), "\n";
+if (defined $ENV{PATH}) {
+    print "PATH: $ENV{PATH}\n";
+} else {
+    warn "PATH не задан\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch10_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 10.3. Подсчёт строк и символов</h3>
+<p><strong>Условие:</strong> Прочитайте файл (или STDIN) и выведите для каждой строки её номер и длину, используя <code>$.</code> и <code>length</code>.</p>
+<p><strong>Подсказка:</strong> <code>while (&lt;&gt;) { chomp; printf "%3d %3d %s\n", $., length, $_ }</code></p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+while (&lt;&gt;) {
+    chomp;
+    printf "%3d %3d %s\n", $., length($_), $_;
+}</code></pre>
+<p>Файл: <code>solutions/ch10_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 10.4. Безопасный вызов команды</h3>
+<p><strong>Условие:</strong> Запустите внешнюю команду, проверьте <code>$?</code> и <code>$!</code>, выведите код выхода или сигнал. Используйте списочную форму <code>system</code>.</p>
+<p><strong>Подсказка:</strong> <code>system { $cmd } @args</code>, <code>$? &gt;&gt; 8</code>, <code>$? &amp; 127</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @cmd = ("perl", "-e", "exit 3");
+system { $cmd[0] } @cmd;
+
+if ($? == -1) {
+    print "Запуск не удался: $!\n";
+} elsif ($? &amp; 127) {
+    printf "Процесс убит сигналом %d\n", $? &amp; 127;
+} else {
+    printf "Код выхода: %d\n", $? &gt;&gt; 8;
+}</code></pre>
+<p>Файл: <code>solutions/ch10_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 10.5. Свои «местные» разделители</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>print_csv(@fields)</code>, которая печатает поля через запятую и добавляет перевод строки, не меняя глобальные <code>$,</code> и <code>$\</code> навсегда.</p>
+<p><strong>Подсказка:</strong> <code>local $, = ","; local $\ = "\n";</code> внутри функции; или <code>join</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub print_csv {
+    local $, = ",";
+    local $\ = "\n";
+    print @_;
+}
+
+print_csv("a", "b", "c");
+print "глобальные значения не изменились\n";</code></pre>
+<p>Файл: <code>solutions/ch10_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Монитор окружения»</h2>
+<p><strong>Задание:</strong> Напишите скрипт <code>env_report.pl</code>, который собирает и печатает отчёт: версия Perl и ОС, список загруженных модулей (<code>%INC</code>), аргументы командной строки, выбранные переменные окружения, текущий каталог, PID и время старта. Добавьте флаг <code>--json</code>, который выводит отчёт в виде JSON вручную (без внешних модулей), корректно экранируя строки.</p>
+<p><strong>Подсказки:</strong> <code>@INC</code>, <code>%INC</code>, <code>@ARGV</code>, <code>%ENV</code>, <code>$^O</code>, <code>$^V</code>, <code>$^T</code>, <code>$$</code>, экранирование кавычек и обратных слэшей.</p>
+<p><strong>Критерии:</strong> отчёт читаем, JSON валиден для простых значений, секреты из окружения (например, токены) не печатаются, код использует <code>use strict; use warnings;</code>.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Продемонстрируйте разницу между <code>local $/</code> и <code>local $/ = undef</code> (это одно и то же — объясните почему).</li>
+<li>Напишите функцию, которая временно перехватывает <code>$SIG{__WARN__}</code> и собирает предупреждения в массив.</li>
+<li>Покажите, как <code>$. </code> ведёт себя при чтении двух файлов через <code>&lt;&gt;</code>.</li>
+<li>Реализуйте «мини-argparse»: поддержку <code>--name=value</code>, <code>-v</code> и позиционных аргументов.</li>
+<li>Объясните, почему <code>my $x = &lt;STDIN&gt;;</code> и <code>my @x = &lt;STDIN&gt;;</code> дают разный результат, и как это связано с контекстом.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

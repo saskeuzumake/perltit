@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Глава 21. Встроенные функции</title><link rel="stylesheet" href="style.css"><script src="book.js" defer></script></head><body>
+<h1>Глава 21. Встроенные функции Perl</h1>
+<p>Источник: <code>perlfunc.pod</code>. Это навигационная часть справочника встроенных функций Perl. Полный алфавитный исходный список остаётся доступен в <code>perlfunc.pod</code>; здесь функции сгруппированы по задаче, чтобы быстрее выбрать подходящий инструмент.</p>
+<h2>Списки и структуры данных</h2>
+<table class="cookbook-table"><tr><th>Функция</th><th>Назначение</th><th>Пример</th></tr><tr><td><code>push</code>, <code>pop</code></td><td>Добавить или удалить элемент в конце массива.</td><td><code>push @items, $value</code></td></tr><tr><td><code>shift</code>, <code>unshift</code></td><td>Удалить или добавить элемент в начале массива.</td><td><code>my $first = shift @items</code></td></tr><tr><td><code>splice</code></td><td>Заменить, удалить или вставить фрагмент массива.</td><td><code>splice @a, 1, 2, @new</code></td></tr><tr><td><code>grep</code></td><td>Оставить элементы, прошедшие условие.</td><td><code>grep { /ok/ } @lines</code></td></tr><tr><td><code>map</code></td><td>Преобразовать каждый элемент.</td><td><code>map { lc } @names</code></td></tr><tr><td><code>sort</code></td><td>Получить отсортированный список.</td><td><code>sort { $a &lt;=&gt; $b } @numbers</code></td></tr><tr><td><code>keys</code>, <code>values</code></td><td>Получить ключи или значения хеша.</td><td><code>keys %user</code></td></tr></table>
+<h2>Строки и числа</h2>
+<p><code>length</code> возвращает длину строки, <code>substr</code> извлекает или заменяет часть строки, <code>index</code> и <code>rindex</code> ищут подстроку, <code>lc</code> и <code>uc</code> меняют регистр. Для Unicode учитывайте границу между кодовыми точками и графемами.</p>
+<pre><code>my $prefix = substr($text, 0, 5);
+my $where = index($text, 'Perl');
+$text = lc $text;</code></pre>
+<p><code>chop</code> удаляет последний символ, а <code>chomp</code> удаляет текущий разделитель записи. Для строк из файла обычно нужен <code>chomp</code>.</p>
+<h2>Файлы и каталоги</h2>
+<p><code>open</code>, <code>close</code>, <code>read</code>, <code>sysread</code>, <code>print</code>, <code>say</code>, <code>seek</code>, <code>tell</code>, <code>readdir</code>, <code>mkdir</code>, <code>unlink</code> и <code>rename</code> образуют основу файлового API.</p>
+<pre><code>open my $fh, '&lt;:encoding(UTF-8)', $path or die "$path: $!";
+while (my $line = &lt;$fh&gt;) {
+    chomp $line;
+    print "$line\n";
+}
+close $fh or die $!;</code></pre>
+<h2>Ссылки и объекты</h2>
+<p><code>ref</code> сообщает тип ссылки, <code>bless</code> связывает ссылку с классом, <code>tie</code> подключает пользовательскую семантику хранения, а <code>caller</code> сообщает информацию о вызывающем коде. Разыменование выполняйте с пониманием уровня вложенности.</p>
+<h2>Выполнение и ошибки</h2>
+<p><code>die</code> завершает выполнение с ошибкой, <code>warn</code> выдаёт предупреждение, <code>eval</code> позволяет перехватить исключение или скомпилировать строку кода. Строковый <code>eval</code> опасен, если в него попадают недоверенные данные.</p>
+<pre><code>eval {
+    risky_operation();
+};
+die "ошибка: $@" if $@;</code></pre>
+<h2>Системные функции</h2>
+<p><code>system</code>, <code>exec</code>, <code>kill</code>, <code>sleep</code>, <code>time</code>, <code>localtime</code>, <code>gmtime</code> и <code>getenv</code>-подобная работа через <code>%ENV</code> связывают Perl с операционной системой. Проверяйте коды возврата, не передавайте пользовательские строки оболочке и учитывайте переносимость.</p>
+<h2>Контекст</h2>
+<p>Одна функция может вести себя по-разному в скалярном, списковом и void‑контексте. Например, <code>keys %hash</code> в списковом контексте возвращает список ключей, а в скалярном — их количество. Перед вызовом определите, какое из этих значений нужно программе.</p>
+<h2>Практика</h2><p>Составьте программу, которая читает файл, фильтрует строки через <code>grep</code>, преобразует их через <code>map</code>, сортирует и записывает результат в другой UTF‑8‑файл. Обработайте ошибки открытия, чтения и записи.</p>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav></body></html>

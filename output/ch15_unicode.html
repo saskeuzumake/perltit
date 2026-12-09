@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 15. Unicode и текстовые данные</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+<h1 id="ch15">Глава 15. Unicode и текстовые данные</h1>
+
+<section class="summary"><h2>Выжимка</h2>
+<p>Unicode — набор символов и кодовых точек, а UTF-8 — способ представить эти точки байтами. Это разные понятия. В Perl нужно различать текстовые строки и байтовые строки: внутри программы обрабатывать текст как символы, а на границах файлов и протоколов явно декодировать входные байты и кодировать выходные.</p>
+<p>Обычный поток выглядит так: получить байты → декодировать в текст → обработать → закодировать → отправить. Для файлов удобны слои <code>:encoding(UTF-8)</code>, для буферов — <code>decode</code> и <code>encode</code> из <code>Encode</code>. Число кодовых точек, число байтов и число видимых знаков могут различаться.</p></section>
+
+<section class="translation"><h2>Подробный перевод</h2>
+<h3>Unicode, кодовые точки и UTF-8</h3>
+<p>Unicode — стандарт символов, охватывающий системы письма и множество специальных знаков. Каждый символ имеет кодовую точку — число, обычно записываемое шестнадцатерично: <code>U+0041</code> — латинская заглавная A. Unicode также задаёт свойства символов: регистр, принадлежность к цифрам, пунктуацию и письменность.</p>
+<p>UTF-8 — одна из кодировок Unicode. Символы ASCII с кодами 0–127 занимают один байт, прочие символы — от двух до четырёх. UTF-8 не равен Unicode: Unicode описывает символы, UTF-8 описывает их байтовое представление.</p>
+<h3>Текст и байты</h3>
+<p><strong>Текстовая строка</strong> состоит из символов. Для неё применяются <code>length</code>, <code>substr</code>, регулярные выражения, <code>uc</code> и <code>lc</code>. <strong>Байтовая строка</strong> состоит из байтов и предназначена для файловых форматов, изображений, архивов и сетевых пакетов.</p>
+<pre><code>my $text = "Привет";
+my $characters = length $text;
+$text =~ s/ив/ИВ/;
+
+my $binary = pack("C*", 0x50, 0x4B, 0x03, 0x04);
+my $bytes = length $binary;</code></pre>
+<p>Внешний мир передаёт байты. Поэтому текстовый ввод нужно декодировать, а текстовый вывод кодировать. Двоичные данные не декодируют.</p>
+<h3>Кодирование и декодирование</h3>
+<pre><code>use Encode qw(encode decode);
+
+my $text  = decode('UTF-8', $bytes); # байты → текст
+my $bytes = encode('UTF-8', $text);  # текст → байты</code></pre>
+<p>Декодирование требует знать исходную кодировку. Если её невозможно определить по договорённости или метаданным, надёжно восстановить исходный текст нельзя. При возможности выбирайте UTF-8.</p>
+<h3>Поток обработки текста</h3>
+<ol><li>Получить байты и декодировать.</li><li>Обработать текст как символы.</li><li>Закодировать результат и отправить.</li></ol>
+<p>Длину символов измеряйте до кодирования, длину байтов — после него:</p>
+<pre><code>my $text = decode('UTF-8', $incoming);
+$text =~ s/\s+/ /g;
+my $out = encode('UTF-8', $text);
+my $byte_count = length $out;</code></pre>
+<h3>Unicode в исходном файле</h3>
+<p><code>use utf8</code> сообщает Perl, что исходный файл содержит UTF-8-литералы и, при необходимости, Unicode-идентификаторы. Эта директива не настраивает чтение файлов и не кодирует STDOUT.</p>
+<pre><code>use utf8;
+my $message = "Добрый день";</code></pre>
+<h3>Текстовый ввод-вывод</h3>
+<pre><code>open(my $in,  '&lt;:encoding(UTF-8)', $input)
+    or die "Не могу открыть $input: $!";
+open(my $out, '&gt;:encoding(UTF-8)', $output)
+    or die "Не могу создать $output: $!";</code></pre>
+<p>После чтения через <code>:encoding(UTF-8)</code> значение уже является текстом; повторно вызывать <code>decode</code> нельзя. Для двоичного файла используйте <code>:raw</code>.</p>
+<h3>Unicode-регулярные выражения</h3>
+<p>Для международного текста используйте свойства Unicode, а не только ASCII-диапазоны:</p>
+<pre><code>my $word = "Пример";
+print "только буквы\n" if $word =~ /^\p{L}+$/;</code></pre>
+<h3>Кодовые точки и видимые знаки</h3>
+<p>Один видимый знак может состоять из нескольких кодовых точек: например, базовой буквы и комбинируемого акцента. Поэтому <code>length</code> не всегда совпадает с числом знаков, которые видит пользователь.</p>
+<p>Канонически эквивалентный текст может иметь составленную форму NFC или разложенную форму NFD. Для последовательного сравнения применяют <code>Unicode::Normalize</code>:</p>
+<pre><code>use Unicode::Normalize qw(NFC NFD);
+my $canonical = NFC($text);
+my $decomposed = NFD($text);</code></pre>
+<h3>Протоколы</h3>
+<p>Если протокол поддерживает указание кодировки, передавайте её получателю. Длину тела считайте в байтах после кодирования:</p>
+<pre><code>my $body_bytes = encode('UTF-8', $body_text);
+my $content_length = length $body_bytes;
+# Content-Type: text/plain; charset=UTF-8</code></pre>
+<h3>Правила</h3>
+<ul><li>Текст, полученный извне, декодируйте.</li><li>Текст, который отправляете, кодируйте.</li><li>Бинарные данные оставляйте байтами.</li><li>Различайте байты, кодовые точки и видимые графемы.</li><li>Не угадывайте кодировку без оснований.</li></ul></section>
+
+<section class="cookbook"><h2>Cookbook: рабочие примеры</h2>
+<h3>Пример 1. UTF-8-файл</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ':encoding(UTF-8)';
+
+my $path = 'unicode_input.txt';
+open(my $fh, '&lt;:encoding(UTF-8)', $path) or die "Не могу открыть $path: $!";
+my ($lines, $chars) = (0, 0);
+while (defined(my $line = &lt;$fh&gt;)) {
+    $lines++;
+    $chars += length $line;
+}
+close($fh) or die "Ошибка закрытия: $!";
+print "Строк: $lines; кодовых точек: $chars\n";</code></pre>
+<h3>Пример 2. Encode</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+use Encode qw(encode decode);
+binmode STDOUT, ':encoding(UTF-8)';
+
+my $bytes = encode('UTF-8', "Привет, мир!");
+my $text = decode('UTF-8', $bytes);
+print "Текст: $text\n";
+print "Кодовых точек: ", length($text), "\n";
+print "Байтов: ", length($bytes), "\n";</code></pre>
+<h3>Пример 3. Unicode-свойства</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ':encoding(UTF-8)';
+
+for my $word ("Привет", "東京", "abc123", "нет!") {
+    print "$word: ", ($word =~ /^\p{L}+$/ ? "буквы" : "другая строка"), "\n";
+}</code></pre>
+<h3>Пример 4. Нормализация</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+use Unicode::Normalize qw(NFC NFD);
+
+my $composed = "é";
+my $decomposed = NFD($composed);
+print "До NFC: ", ($composed eq $decomposed ? "равны" : "различаются"), "\n";
+print "После NFC: ", (NFC($composed) eq NFC($decomposed) ? "равны" : "различаются"), "\n";</code></pre>
+<table class="cookbook-table"><tr><th>Что сделать</th><th>Как</th></tr><tr><td>Декодировать</td><td><code>decode('UTF-8', $bytes)</code></td></tr><tr><td>Кодировать</td><td><code>encode('UTF-8', $text)</code></td></tr><tr><td>Прочитать UTF-8</td><td><code>&lt;:encoding(UTF-8)</code></td></tr><tr><td>Записать UTF-8</td><td><code>&gt;:encoding(UTF-8)</code></td></tr><tr><td>Посчитать байты</td><td><code>length encode(...)</code></td></tr><tr><td>Найти буквы</td><td><code>/\p{L}/</code></td></tr><tr><td>Нормализовать</td><td><code>NFC($text)</code></td></tr></table></section>
+
+<section class="nuances"><h2>Нюансы</h2><ul><li><strong>Unicode не равен UTF-8.</strong> Первый описывает символы, второй — байтовое представление.</li><li><strong><code>use utf8</code> не настраивает I/O.</strong> Для файлов нужен слой кодировки или <code>Encode</code>.</li><li><strong>Не декодируйте дважды.</strong> Слой <code>:encoding</code> уже возвращает текст.</li><li><strong><code>length</code> зависит от типа данных.</strong> Текст даёт число кодовых точек, байтовая строка — число байтов.</li><li><strong>Графема может занимать несколько кодовых точек.</strong> Для пользовательских ограничений длины может понадобиться отдельная логика.</li><li><strong>Бинарные файлы открывайте через <code>:raw</code>.</strong> Текстовая кодировка может повредить данные.</li><li><strong>Нормализация нужна для сравнения.</strong> Визуально одинаковые строки могут иметь разные последовательности.</li></ul></section>
+
+<section class="tasks"><h2>Задачи</h2>
+<div class="task-block"><h3>Задача 15.1. Символы и байты</h3><p><strong>Условие:</strong> Выведите длину строки с кириллицей в кодовых точках и байтах UTF-8.</p><p><strong>Подсказка:</strong> <code>encode</code> и два вызова <code>length</code>.</p><details><summary>Решение</summary><pre><code>use strict;
+use warnings;
+use utf8;
+use Encode qw(encode);
+my $text = "Aёж";
+my $bytes = encode('UTF-8', $text);
+print length($text), "\n", length($bytes), "\n";</code></pre><p>Файл: <code>solutions/ch15_task1.pl</code></p></details></div>
+<div class="task-block"><h3>Задача 15.2. Преобразовать буфер</h3><p><strong>Условие:</strong> Декодируйте UTF-8, замените слово и снова закодируйте результат.</p><p><strong>Подсказка:</strong> порядок: <code>decode</code> → обработка → <code>encode</code>.</p><details><summary>Решение</summary><pre><code>use strict;
+use warnings;
+use utf8;
+use Encode qw(encode decode);
+my $bytes = encode('UTF-8', "Привет, Perl!");
+my $text = decode('UTF-8', $bytes);
+$text =~ s/Perl/мир/;
+print decode('UTF-8', encode('UTF-8', $text)), "\n";</code></pre><p>Файл: <code>solutions/ch15_task2.pl</code></p></details></div>
+<div class="task-block"><h3>Задача 15.3. UTF-8-файл</h3><p><strong>Условие:</strong> Создайте UTF-8-файл, прочитайте его через <code>:encoding(UTF-8)</code> и посчитайте строки и символы.</p><p><strong>Подсказка:</strong> используйте <code>File::Temp</code> и не вызывайте <code>decode</code> второй раз.</p><details><summary>Решение</summary><pre><code>use strict;
+use warnings;
+use utf8;
+use File::Temp qw(tempfile);
+my ($out, $path) = tempfile(UNLINK =&gt; 1);
+binmode $out, ':encoding(UTF-8)' or die $!;
+print {$out} "ёж\nПривет\n" or die $!;
+close $out or die $!;
+open(my $in, '&lt;:encoding(UTF-8)', $path) or die $!;
+my ($lines, $chars) = (0, 0);
+while (my $line = &lt;$in&gt;) { $lines++; $chars += length $line }
+close $in or die $!;
+print "$lines $chars\n";</code></pre><p>Файл: <code>solutions/ch15_task3.pl</code></p></details></div>
+<div class="task-block"><h3>Задача 15.4. Только Unicode-буквы</h3><p><strong>Условие:</strong> Примите строку только если она состоит из букв Unicode.</p><p><strong>Подсказка:</strong> <code>/^\p{L}+$/</code>.</p><details><summary>Решение</summary><pre><code>use strict;
+use warnings;
+use utf8;
+sub letters_only { defined $_[0] &amp;&amp; $_[0] =~ /^\p{L}+$/ }
+for my $word ("Привет", "東京", "abc123") {
+    print "$word: ", (letters_only($word) ? "да" : "нет"), "\n";
+}</code></pre><p>Файл: <code>solutions/ch15_task4.pl</code></p></details></div>
+<div class="task-block"><h3>Задача 15.5. Нормализация</h3><p><strong>Условие:</strong> Сравните составленную и разложенную формы буквы до и после NFC.</p><p><strong>Подсказка:</strong> <code>NFC</code> и <code>NFD</code> из <code>Unicode::Normalize</code>.</p><details><summary>Решение</summary><pre><code>use strict;
+use warnings;
+use utf8;
+use Unicode::Normalize qw(NFC NFD);
+my $a = "é";
+my $b = NFD($a);
+print ($a eq $b ? "до: да\n" : "до: нет\n");
+print (NFC($a) eq NFC($b) ? "после: да\n" : "после: нет\n");</code></pre><p>Файл: <code>solutions/ch15_task5.pl</code></p></details></div>
+</section>
+
+<section class="project"><h2>Мини-проект: «UTF-8-аудитор»</h2><p>Напишите скрипт, принимающий UTF-8-файлы и выводящий для каждого число строк, кодовых точек, байтов и строк с не-ASCII символами. Обрабатывайте файлы потоково, не декодируйте дважды, ошибки показывайте с именем файла.</p><p><strong>Критерии:</strong> используются слои <code>:encoding(UTF-8)</code>, явное кодирование для подсчёта байтов, проверяется <code>/[^\x00-\x7F]/</code>, большие файлы не загружаются целиком.</p></section>
+<section class="extra-tasks"><h2>Дополнительные задачи</h2><ol><li>Сравните длину текста и длину UTF-8-байтов на нескольких языках.</li><li>Преобразуйте файл Windows-1251 в UTF-8 при известной исходной кодировке.</li><li>Добавьте счётчик строк с Unicode-буквами и управляющими символами.</li><li>Объясните, почему кодировку произвольных байтов нельзя надёжно угадать без метаданных.</li><li>Сравните <code>/^[A-Za-z]+$/</code> и <code>/^\p{L}+$/</code> на кириллице.</li></ol></section>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

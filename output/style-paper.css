@@ -1,0 +1,44 @@
+@import url("style.css");
+
+:root {
+    --page: #f3eee5;
+    --surface: #fffdf8;
+    --surface-soft: #f4eee3;
+    --ink: #40372e;
+    --muted: #796d60;
+    --heading: #6f3d2e;
+    --accent: #9b5b3d;
+    --accent-soft: #f7e9d8;
+    --border: #dfcfbb;
+    --code-bg: #fffefa;
+    --code-border: #dfcdb8;
+    --code-ink: #403a35;
+    --note-bg: #fff5d9;
+    --note-border: #c98638;
+    --task-bg: #f8f0e5;
+    --shadow: 0 5px 18px rgba(92, 63, 35, .08);
+}
+
+body { font-family: Georgia, "Times New Roman", serif; }
+h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 700; }
+h1 { color: #633426; letter-spacing: -.015em; }
+h2 { color: var(--heading); border-bottom: 1px solid #d8bda3; }
+h3 { color: #754532; }
+
+:not(pre) > code {
+    color: #713c28;
+    background: #f8ecdf;
+    border-color: #ecd8c5;
+}
+
+pre {
+    border-left-color: #c38760;
+    border-radius: 4px;
+    box-shadow: 2px 3px 0 rgba(120, 80, 48, .08);
+    line-height: 1.58;
+}
+
+.summary { border-color: #e5cdb3; }
+.project { background: #eff3df; border-color: #d1dcad; }
+.task-block { border-radius: 5px; }
+#toc, #content { border-radius: 5px; }

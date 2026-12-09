@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 11. Пакеты и модули</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch11">Глава 11. Пакеты и модули</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Пакет (package) — это пространство имён для глобальных переменных и подпрограмм. Объявление <code>package Foo;</code> действует до конца блока, <code>eval</code>, файла или следующего <code>package</code>. Полное имя символа — <code>$Foo::bar</code>; пакет по умолчанию — <code>main</code>, поэтому <code>$::x</code> и <code>$main::x</code> — одно и то же. Лексические переменные <code>my</code> к пакетам не относятся.</p>
+<p>Модуль — это файл <code>.pm</code> с пакетом, имя которого совпадает с именем файла: <code>Some::Module</code> живёт в <code>Some/Module.pm</code>. Модуль подключается через <code>use Some::Module;</code>, что эквивалентно <code>BEGIN { require "Some/Module.pm"; Some::Module-&gt;import; }</code>. Функции и переменные экспортируются модулем <code>Exporter</code> через <code>@EXPORT</code> и <code>@EXPORT_OK</code>.</p>
+<p>Пакеты — основа объектно-ориентированного Perl: класс — это пакет, метод — подпрограмма, объект — благословлённая ссылка. Но главное в этой главе — научиться раскладывать код по модулям, не создавать конфликтов имён и понимать, когда <code>use</code> лучше <code>require</code>.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Пакеты</h3>
+<p>В отличие от Perl 4, где все переменные были динамическими и делили одно глобальное пространство имён, Perl 5 даёт два механизма защиты от «затаптывания»: лексические переменные <code>my</code>/<code>state</code> и глобальные переменные с пространством имён, доступные через <code>our</code> или прагму <code>vars</code>. Любая глобальная переменная принадлежит пакету и имеет полное имя. Любая лексическая переменная принадлежит области видимости и полного имени не имеет.</p>
+<p>Пространства имён в Perl называются пакетами. Объявление <code>package</code> сообщает компилятору, какое пространство имён подставлять к <code>our</code>-переменным и неквалифицированным динамическим именам. Это защищает от случайных конфликтов и одновременно даёт интерфейс для намеренного доступа к глобальным переменным других пакетов.</p>
+<p>Область действия <code>package</code> — от объявления до конца объемлющего блока, <code>eval</code> или файла (что наступит раньше), либо до следующего <code>package</code>. Неквалифицированные динамические идентификаторы попадают в это пространство имён, кроме нескольких имён, которые по умолчанию относятся к <code>main</code>. <code>package</code> влияет только на динамические глобальные символы, включая имена подпрограмм и переменные, к которым применяли <code>local</code>, но <em>не</em> на лексические <code>my</code>, <code>our</code> и <code>state</code>.</p>
+<p>Обычно <code>package</code> — первое объявление в файле, подключаемом через <code>do</code>, <code>require</code> или <code>use</code>. Переключаться в пакет можно в любом месте; <code>package</code> не действует за пределами блока. К переменным и дескрипторам других пакетов обращаются через <code>$Package::Variable</code>. Если имя пакета пустое, подразумевается <code>main</code>: <code>$::sail</code> эквивалентно <code>$main::sail</code>.</p>
+<p>Старый разделитель пакетов — одинарная кавычка, но <code>::</code> предпочтительнее: читаемее для людей и для макросов Emacs. Старый синтаксис поддерживается, поэтому строка <code>"This is $owner's house"</code> обратится к <code>$owner::s</code> — переменной <code>$s</code> в пакете <code>owner</code>. Чтобы этого избежать, пишите <code>"This is ${owner}'s house"</code>. Использование <code>'</code> как разделителя пакетов отключается <code>no feature 'apostrophe_as_package_separator';</code> и по умолчанию отключено с <code>use v5.42</code>.</p>
+<p>Пакеты могут содержать разделители: <code>$OUTER::INNER::var</code>. Но это не создаёт иерархии поиска: относительных пакетов нет. Внутри <code>OUTER</code> имя <code>$INNER::var</code> не означает <code>$OUTER::INNER::var</code>; <code>INNER</code> — совершенно отдельный глобальный пакет. Обычай считать имена пакетов иерархией силён, но язык его не навязывает.</p>
+<p>В таблицу символов пакета попадают только идентификаторы, начинающиеся с буквы или подчёркивания. Остальные символы, включая все знаки препинания вроде <code>$_</code>, хранятся в <code>main</code>. Кроме того, неквалифицированные <code>STDIN</code>, <code>STDOUT</code>, <code>STDERR</code>, <code>ARGV</code>, <code>ARGVOUT</code>, <code>ENV</code>, <code>INC</code> и <code>SIG</code> принудительно относятся к <code>main</code>. Если у вас есть пакеты <code>m</code>, <code>s</code> или <code>y</code>, квалифицированную форму использовать не получится: она будет прочитана как сопоставление, замена или транслитерация.</p>
+<p>Строки, вычисленные <code>eval</code>, компилируются в пакете, где был скомпилирован <code>eval</code>. Исключение — присваивание <code>$SIG{}</code>: обработчик сигнала считается принадлежащим <code>main</code>, если его имя не квалифицировано. Специальный символ <code>__PACKAGE__</code> содержит текущий пакет, но плохо подходит для конструирования имён переменных. После <code>my($foo)</code>, скрывшей пакетную <code>$foo</code>, к последней всё ещё можно обратиться как <code>${__PACKAGE__.'::foo'}</code>.</p>
+
+<h3>Таблицы символов</h3>
+<p>Таблица символов пакета хранится в хеше с именем пакета и двумя двоеточиями: <code>%main::</code> (сокращённо <code>%::</code>), <code>%OUTER::INNER::</code>. Значение каждой записи — то, на что указывает typeglob <code>*name</code>:</p>
+<pre><code>local *main::foo = *main::bar;</code></pre>
+<p>Так можно, например, напечатать все переменные пакета; это используют <code>dumpvar.pl</code> и <code>Devel::Symdump</code>. Создание новых записей таблицы символов напрямую или изменение записей, не являющихся typeglob, не определено и может меняться между версиями Perl.</p>
+<p>Присваивание typeglob выполняет создание псевдонима:</p>
+<pre><code>*dick = *richard;</code></pre>
+<p>Теперь переменные, подпрограммы, форматы и дескрипторы, доступные по имени <code>richard</code>, доступны и по имени <code>dick</code>. Если нужен псевдоним только для одной переменной или подпрограммы, присваивайте ссылку:</p>
+<pre><code>*dick = \$richard;</code></pre>
+<p>Тогда <code>$richard</code> и <code>$dick</code> — одна переменная, а <code>@richard</code> и <code>@dick</code> остаются разными массивами. Есть тонкая разница:</p>
+<pre><code>*foo = *bar;      # typeglob'ы становятся синонимами
+*foo = \$bar;     # SCALAR-части двух разных typeglob'ов указывают на одно значение
+
+$bar = 1;
+*foo = \$bar;
+{
+    local $bar = 2;
+    print $foo;   # напечатает 1
+}</code></pre>
+<p>Печатается 1, потому что <code>$foo</code> держит ссылку на <em>исходную</em> <code>$bar</code>, а <code>local</code> подменил значение, которое будет восстановлено при выходе из блока. Поскольку доступ к переменным идёт через typeglob, <code>*foo = *bar</code> создаёт псевдоним, который можно локализовать. Это важно для <code>Exporter</code>: именно через алиасинг глобов работает импорт/экспорт. Можно ли локализовать экспортированную переменную, зависит от способа экспорта:</p>
+<pre><code>@EXPORT = qw($FOO);   # обычная форма, локализовать нельзя
+@EXPORT = qw(*FOO);   # можно локализовать</code></pre>
+<p>В первом случае используйте полное имя <code>$Package::FOO</code> там, где нужно локальное значение, или переопределите алиас: <code>*FOO = *Package::FOO</code>.</p>
+
+<h3>Блоки BEGIN, UNITCHECK, CHECK, INIT, END</h3>
+<p>Пять специально названных блоков выполняются в начале и конце работы программы. Их можно предварять <code>sub</code> для вида, но это не настоящие именованные подпрограммы: таких блоков может быть несколько, и все они выполнятся в нужный момент; вызвать их по имени нельзя.</p>
+<ul>
+<li><strong>BEGIN</strong> выполняется как можно раньше — сразу после того, как полностью определён, ещё до разбора остального файла. Несколько <code>BEGIN</code> выполняются в порядке определения. Он может подтянуть определения подпрограмм из других файлов, чтобы они были видны остальной компиляции и выполнению. После выполнения <code>BEGIN</code> немедленно «исчезает».</li>
+<li><strong>END</strong> выполняется как можно позже — после завершения программы, прямо перед выходом интерпретатора, даже если выход произошёл из-за <code>die</code> (но не при <code>exec</code> и не при убийстве сигналом, который вы не перехватили). Несколько <code>END</code> выполняются в обратном порядке определения (LIFO). <code>END</code> не выполняются при <code>perl -c</code> и при провале компиляции. Внутри <code>END</code> <code>$?</code> содержит значение, которое программа передаст <code>exit()</code>; его можно изменить, но остерегайтесь случайно изменить его, запустив <code>system</code>.</li>
+<li><strong>UNITCHECK</strong> выполняется сразу после компиляции единицы, в которой определён: главного файла, модуля, строкового <code>eval</code>, кода из <code>(?{ })</code>, <code>do FILE</code>, <code>require FILE</code>, кода после <code>-e</code>.</li>
+<li><strong>CHECK</strong> выполняется сразу после <em>начальной</em> компиляции Perl и до начала выполнения, в порядке LIFO.</li>
+<li><strong>INIT</strong> выполняется прямо перед началом выполнения, в порядке FIFO.</li>
+</ul>
+<p><code>BEGIN</code> и <code>UNITCHECK</code> не привязаны к фазе интерпретатора и могут создаваться и выполняться в любой фазе. <code>CHECK</code> и <code>INIT</code> в коде, загруженном через <code>require</code>, строковый <code>do</code> или <code>eval</code> после основной компиляции, не выполнятся — это проблема mod_perl и других постоянных сред.</p>
+<pre><code>print "10. Обычный код выполняется во время работы.\n";
+
+END   { print "16. Конец.\n" }
+INIT  { print " 7. INIT — FIFO перед запуском.\n" }
+CHECK { print " 6. CHECK — LIFO после компиляции.\n" }
+BEGIN { print " 1. BEGIN — FIFO во время компиляции.\n" }
+
+print "11. По порядку.\n";</code></pre>
+
+<h3>Классы и модули</h3>
+<p>Стабильного синтаксиса классов в Perl нет, но пакет может выступать классом, если предоставляет подпрограммы-методы. Он может наследовать методы другого класса, перечислив имена пакетов в глобальном массиве <code>@ISA</code> (это должен быть пакетный глобальный массив, не лексический). Подробнее — в главах 12 и документах <code>perlootut</code>/<code>perlobj</code>.</p>
+<p>Модуль — это набор связанных функций в библиотечном файле, то есть пакет Perl с тем же именем, что и файл. Он предназначен для повторного использования другими модулями или программами. Он может экспортировать символы в таблицу символов использующего пакета либо работать как определение класса и предоставлять семантику через вызовы методов, ничего не экспортируя. Возможна и комбинация.</p>
+<p>Шаблон традиционного (не-OO) модуля <code>Some::Module</code> в файле <code>Some/Module.pm</code>:</p>
+<pre><code>package Some::Module;
+
+use v5.36;
+
+use Exporter 5.57 'import';
+
+our $VERSION   = '1.00';
+
+our @EXPORT    = qw(func1 func2);          # экспорт по умолчанию
+our @EXPORT_OK = qw($Var1 %Hashit func3);  # экспорт по запросу
+
+our $Var1   = '';
+our %Hashit = ();
+
+our @more   = ();      # не экспортируется, но доступно как @Some::Module::more
+our $stuff  = '';
+
+my $priv_var    = '';  # файловые лексические переменные
+my %secret_hash = ();
+
+my $priv_func = sub { ... };   # приватная функция-замыкание
+
+sub func1 { ... }
+sub func2 { ... }
+sub func3 { ... }
+
+END { ... }            # очистка при завершении
+
+1;   # файл должен вернуть истинное значение</code></pre>
+<p>Затем переменные и функции используются без квалификации. Механику и стиль создания модулей описывают <code>Exporter</code> и <code>perlmodlib</code>.</p>
+<p>Модуль подключается так:</p>
+<pre><code>use Module;
+use Module LIST;</code></pre>
+<p>Это эквивалентно</p>
+<pre><code>BEGIN { require 'Module.pm'; 'Module'-&gt;import; }
+BEGIN { require 'Module.pm'; 'Module'-&gt;import( LIST ); }</code></pre>
+<p>Особый случай:</p>
+<pre><code>use Module ();</code></pre>
+<p>эквивалентно</p>
+<pre><code>BEGIN { require 'Module.pm'; }</code></pre>
+<p>Все модули имеют расширение <code>.pm</code>; <code>use</code> подразумевает его, поэтому не нужно писать <code>"Module.pm"</code> в кавычках. Это также отличает новые модули от старых <code>.pl</code> и <code>.ph</code>. Имена модулей пишутся с заглавной буквы, если это не прагмы; прагмы — компиляторные директивы, иногда называемые «прагматическими модулями».</p>
+<p>Два оператора различаются:</p>
+<pre><code>require SomeModule;
+require "SomeModule.pm";</code></pre>
+<p>В первом случае двойные двоеточия в имени модуля, например <code>Some::Module</code>, переводятся в разделитель каталогов системы (обычно <code>/</code>). Во втором — нет, путь нужно указывать буквально. Вторая разница: увидев первый <code>require</code>, компилятор понимает, что косвенная объектная запись с <code>SomeModule</code>, например <code>$ob = purge SomeModule</code>, — это вызов метода, а не функции.</p>
+<p>Поскольку <code>use</code> подразумевает <code>BEGIN</code>, импорт семантики происходит сразу при компиляции <code>use</code>, до компиляции остального файла. Поэтому модули могут объявлять подпрограммы, видимые как списковые или унарные операторы до конца файла. С <code>require</code> так не получится:</p>
+<pre><code>require Cwd;          # делает доступным Cwd::
+$here = Cwd::getcwd();
+
+use Cwd;              # импортирует имена из Cwd::
+$here = getcwd();
+
+require Cwd;          # снова делает доступным Cwd::
+$here = getcwd();     # ошибка: main::getcwd() нет</code></pre>
+<p>Обычно <code>use Module ()</code> предпочтительнее <code>require Module</code>: доступность модуля проверяется во время компиляции, а не в середине выполнения. Исключение — взаимный импорт двух модулей, каждый из которых вызывает функции другого; там проще <code>require</code>.</p>
+<p>Имена пакетов могут быть вложенными, поэтому содержат <code>::</code>. Но такое имя нельзя напрямую использовать как имя файла на некоторых системах. Поэтому модуль <code>Text::Soundex</code> определяется в файле <code>Text/Soundex.pm</code>.</p>
+<p>У модуля всегда есть <code>.pm</code>, но могут быть связанные динамические библиотеки (<code>.so</code>) или автозагружаемые определения (<code>.al</code>). Для пользователя модуля это прозрачно: <code>.pm</code> отвечает за загрузку или настройку автозагрузки. Например, <code>POSIX</code> использует и динамическую загрузку, и автозагрузку, но достаточно написать <code>use POSIX</code>.</p>
+
+<h3>Где Perl ищет модули</h3>
+<p>Список каталогов хранится в <code>@INC</code>. Посмотреть его можно так:</p>
+<pre><code>perl -e 'print "$_\n" for @INC'</code></pre>
+<p>Добавить свой каталог:</p>
+<pre><code>use lib '/path/to/lib';
+use lib "$FindBin::Bin/lib";   # рядом со скриптом
+</code></pre>
+<p>Или через переменную окружения <code>PERL5LIB</code>. <code>use lib</code> предпочтительнее ручного <code>push @INC</code>, потому что выполняется во время компиляции, до <code>use</code> следующих модулей. <code>FindBin</code> вычисляет каталог скрипта, что удобно для локальных библиотек.</p>
+<pre><code>use FindBin qw($Bin);
+use lib "$Bin/lib";
+use My::Local::Module;</code></pre>
+<p>Загруженные модули и их пути видны в <code>%INC</code>:</p>
+<pre><code>use Data::Dumper;
+print "$_ = $INC{$_}\n" for sort keys %INC;</code></pre>
+
+<h3>Версии модулей</h3>
+<p>Модуль может объявить версию:</p>
+<pre><code>our $VERSION = '1.23';</code></pre>
+<p>Используя модуль, можно потребовать минимальную версию:</p>
+<pre><code>use Some::Module 1.23;</code></pre>
+<p>Если версия меньше, компиляция завершится ошибкой. Это защищает от несовместимых API. Для прагм версия указывается так же: <code>use v5.36;</code> требует Perl не ниже 5.36 и включает соответствующий набор возможностей.</p>
+
+<h3>Экспорт: <code>Exporter</code></h3>
+<p><code>Exporter</code> — стандартный механизм экспорта. Модуль объявляет:</p>
+<pre><code>our @EXPORT    = qw(func1 func2);          # всегда
+our @EXPORT_OK = qw(func3 $Var);           # по запросу
+our %EXPORT_TAGS = (all =&gt; [@EXPORT, @EXPORT_OK]);</code></pre>
+<p>Пользователь запрашивает имена явно:</p>
+<pre><code>use My::Module qw(func3);
+use My::Module qw(:all);</code></pre>
+<p>Хорошая практика — держать <code>@EXPORT</code> маленьким или пустым, а всё остальное отдавать через <code>@EXPORT_OK</code>: так читатель видит, откуда взялось имя. Экспорт по умолчанию удобен для прагм, но в обычных модулях затрудняет поиск определения функции.</p>
+<pre><code>package My::Math;
+use strict;
+use warnings;
+use Exporter 'import';
+
+our @EXPORT_OK = qw(add mul);
+
+sub add { $_[0] + $_[1] }
+sub mul { $_[0] * $_[1] }
+
+1;</code></pre>
+<p>Использование:</p>
+<pre><code>use My::Math qw(add mul);
+print add(2, 3), "\n";
+print My::Math::mul(4, 5), "\n";   # полное имя тоже работает</code></pre>
+
+<h3>Создание модуля: по шагам</h3>
+<ol>
+<li>Выберите имя с пространством имён: <code>My::Util</code>.</li>
+<li>Создайте файл <code>My/Util.pm</code>; имя пакета — <code>My::Util</code>.</li>
+<li>Начните с <code>use strict; use warnings;</code> и <code>our $VERSION</code>.</li>
+<li>Подключите <code>Exporter</code>, если нужен экспорт.</li>
+<li>Пишите подпрограммы; всё, что не экспортируется, всё равно доступно по полному имени, поэтому приватность — вопрос дисциплины (или лексических замыканий).</li>
+<li>Завершите файл истинным значением <code>1;</code>.</li>
+<li>Проверьте: <code>perl -Ilib -MMy::Util -e 'print My::Util::add(2,3)'</code>.</li>
+</ol>
+<p>Для публикации на CPAN нужны <code>Makefile.PL</code> или <code>Build.PL</code>, тесты в <code>t/</code>, README, LICENSE. Учебный минимум — работоспособный <code>.pm</code>, POD-документация и тесты.</p>
+
+<h3>Прагмы и <code>use</code></h3>
+<p>Прагмы — модули, влияющие на компиляцию: <code>strict</code>, <code>warnings</code>, <code>utf8</code>, <code>integer</code>, <code>bytes</code>, <code>lib</code>, <code>open</code>, <code>feature</code>, <code>constant</code>, <code>vars</code>, <code>parent</code>, <code>base</code>. Они подключаются через <code>use</code> и действуют в лексической области:</p>
+<pre><code>{
+    no warnings 'uninitialized';
+    # предупреждения о неинициализированных значениях отключены
+}
+# здесь снова действуют обычные настройки</code></pre>
+<p><code>no strict 'refs'</code> и подобные отключения должны быть максимально локальными.</p>
+
+<h3>Пространства имён и <code>main</code></h3>
+<p>Скрипт по умолчанию находится в пакете <code>main</code>. Его переменные — <code>$main::x</code> или <code>$::x</code>. Модуль не должен полагаться на <code>main</code>, если только это не явно задумано. Внутри модуля полное имя собственной переменной — <code>$My::Module::x</code>.</p>
+<pre><code>package Foo;
+our $x = 1;
+
+package main;
+print $Foo::x, "\n";     # 1
+print $::x // "нет", "\n";</code></pre>
+<p>Лексическая <code>my $x</code> в <code>main</code> не видна как <code>$::x</code>: она не в таблице символов. Это важное различие между <code>my</code> и <code>our</code>.</p>
+
+<h3>Типичные ошибки</h3>
+<ul>
+<li><strong>Забыть <code>1;</code> в конце модуля.</strong> <code>require</code> проверяет истинность возвращаемого значения; модуль «не загрузится».</li>
+<li><strong>Неверный путь.</strong> <code>My::Util</code> должен лежать в <code>My/Util.pm</code>, а не в <code>My-Util.pm</code>.</li>
+<li><strong>Смешивать <code>use</code> и <code>require</code>.</strong> После <code>use</code> импорт уже произошёл; после <code>require</code> — нет.</li>
+<li><strong>Экспортировать слишком много.</strong> Конфликты имён и неочевидные зависимости. Предпочитайте <code>@EXPORT_OK</code>.</li>
+<li><strong>Забыть <code>package</code>.</strong> Код попадёт в <code>main</code> и может конфликтовать со скриптом.</li>
+<li><strong>Использовать <code>$VERSION</code> без <code>our</code>.</strong> При <code>use strict</code> это ошибка; версия должна быть пакетной переменной.</li>
+<li><strong>Циклические зависимости.</strong> Два модуля, использующие друг друга через <code>use</code>, могут не загрузиться; помогает <code>require</code> внутри функции.</li>
+<li><strong>Побочные эффекты при загрузке.</strong> Код на верхнем уровне модуля выполняется при <code>use</code>; держите там только объявления.</li>
+</ul>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Пакет и полные имена</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+package Counter;
+our $count = 0;
+sub inc { $count++ }
+
+package main;
+Counter::inc();
+Counter::inc();
+print "count = $Counter::count\n";   # 2
+
+my $x = 10;
+print "lexical не видна как \$::x\n" unless defined $::x;</code></pre>
+
+<h3>Пример 2. Модуль с Exporter (в одном файле через <code>require</code>)</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use File::Path qw(make_path);
+
+# каталог должен быть известен во время компиляции
+use lib "tmp_lib";
+
+# создаём модуль My/Math.pm уже во время выполнения
+make_path("tmp_lib/My");
+open(my $m, "&gt;", "tmp_lib/My/Math.pm") or die $!;
+print $m &lt;&lt;'MODULE';
+package My::Math;
+use strict;
+use warnings;
+use Exporter 'import';
+our @EXPORT_OK = qw(add mul);
+sub add { $_[0] + $_[1] }
+sub mul { $_[0] * $_[1] }
+1;
+MODULE
+close($m);
+
+require My::Math;
+My::Math-&gt;import(qw(add mul));
+
+print add(2, 3), "\n";        # 5
+print mul(4, 5), "\n";        # 20
+print My::Math::add(10, 20), "\n";   # 30</code></pre>
+<p>Обратите внимание: <code>use lib $dir</code> с переменной, заданной во время выполнения, не сработает — <code>use</code> выполняется при компиляции. Поэтому каталог задан литералом.</p>
+
+<h3>Пример 3. Фазы выполнения</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+BEGIN { print "1. BEGIN при компиляции\n" }
+INIT  { print "3. INIT перед запуском\n" }
+END   { print "5. END при выходе\n" }
+
+print "4. Основной код\n";
+
+CHECK { print "2. CHECK после компиляции\n" }</code></pre>
+
+<h3>Пример 4. Локальная библиотека через FindBin</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use FindBin qw($Bin);
+use File::Path qw(make_path);
+use lib "$Bin/lib";
+
+# создаём lib/My/Util.pm на лету, чтобы пример был самодостаточным
+make_path("$Bin/lib/My");
+open(my $m, "&gt;", "$Bin/lib/My/Util.pm") or die $!;
+print $m &lt;&lt;'MODULE';
+package My::Util;
+use Exporter 'import';
+our @EXPORT_OK = qw(double);
+sub double { $_[0] * 2 }
+1;
+MODULE
+close($m);
+
+require My::Util;
+My::Util-&gt;import(qw(double));
+
+print double(21), "\n";              # 42
+print "Модуль загружен из: $INC{'My/Util.pm'}\n";</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Объявить пакет</td><td><code>package Foo;</code></td></tr>
+<tr><td>Полное имя переменной</td><td><code>$Foo::x</code></td></tr>
+<tr><td>Подключить модуль</td><td><code>use My::Module;</code></td></tr>
+<tr><td>Подключить с импортом</td><td><code>use My::Module qw(func);</code></td></tr>
+<tr><td>Добавить каталог модулей</td><td><code>use lib "lib";</code></td></tr>
+<tr><td>Найти каталог скрипта</td><td><code>use FindBin qw($Bin);</code></td></tr>
+<tr><td>Объявить версию</td><td><code>our $VERSION = '1.00';</code></td></tr>
+<tr><td>Экспортировать функцию</td><td><code>our @EXPORT_OK = qw(f);</code></td></tr>
+<tr><td>Проверить загрузку</td><td><code>exists $INC{'My/Module.pm'}</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong><code>my</code> и пакеты не связаны.</strong> Лексическая переменная не имеет полного имени и не видна как <code>$Package::x</code>.</li>
+<li><strong><code>our</code> — это алиас.</strong> <code>our $x</code> делает лексический алиас пакетной переменной; это не создаёт новую переменную.</li>
+<li><strong><code>package</code> действует до конца блока, а не файла.</strong> Легко забыть и получить код в неожиданном пакете.</li>
+<li><strong><code>use</code> выполняется при компиляции.</strong> Побочные эффекты модуля случатся до основного кода.</li>
+<li><strong><code>require</code> не импортирует.</strong> Нужно вызывать <code>import</code> вручную или использовать полные имена.</li>
+<li><strong><code>1;</code> в конце модуля обязательно.</strong> Иначе <code>require</code> сочтёт модуль неудачным.</li>
+<li><strong>Экспорт по умолчанию опасен.</strong> Два модуля могут экспортировать одно имя; <code>use</code> выдаст ошибку или перезапишет.</li>
+<li><strong>Версия и <code>use v5.36</code>.</strong> Это не только проверка версии, но и включение возможностей (например, сигнатур).</li>
+<li><strong>Циклы <code>use</code>.</strong> Взаимные зависимости лучше разрешать через <code>require</code> внутри функции или через выделение общего модуля.</li>
+<li><strong><code>@INC</code> и безопасность.</strong> Не добавляйте в <code>@INC</code> каталоги, доступные на запись другим пользователям: это путь к подмене модуля.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 11.1. Пакет-счётчик</h3>
+<p><strong>Условие:</strong> Создайте пакет <code>Counter</code> с функциями <code>inc()</code>, <code>reset()</code> и <code>value()</code>, хранящими состояние в пакетной переменной. Продемонстрируйте работу из <code>main</code>.</p>
+<p><strong>Подсказка:</strong> <code>our $n = 0;</code>, полные имена <code>Counter::inc()</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+package Counter;
+our $n = 0;
+sub inc   { $n++ }
+sub reset { $n = 0 }
+sub value { $n }
+
+package main;
+Counter::inc();
+Counter::inc();
+print Counter::value(), "\n";   # 2
+Counter::reset();
+print Counter::value(), "\n";   # 0</code></pre>
+<p>Файл: <code>solutions/ch11_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 11.2. Модуль с экспортом</h3>
+<p><strong>Условие:</strong> Создайте модуль <code>My::Text</code> с функциями <code>trim</code> и <code>upper</code>, экспортируемыми по запросу. Подключите его и используйте.</p>
+<p><strong>Подсказка:</strong> <code>package My::Text;</code>, <code>our @EXPORT_OK</code>, <code>use Exporter 'import';</code>, <code>1;</code>.</p>
+<details><summary>Решение</summary>
+<pre><code># My/Text.pm
+package My::Text;
+use strict;
+use warnings;
+use Exporter 'import';
+our @EXPORT_OK = qw(trim upper);
+
+sub trim  { my $s = shift; $s =~ s/^\s+|\s+$//g; return $s }
+sub upper { return uc $_[0] }
+
+1;
+
+# main.pl
+use strict;
+use warnings;
+use lib '.';
+use My::Text qw(trim upper);
+
+print trim("  hello  "), "\n";
+print upper("world"), "\n";</code></pre>
+<p>Файл: <code>solutions/ch11_task2.pl</code> (создаёт модуль во временном каталоге)</p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 11.3. Проверка версии</h3>
+<p><strong>Условие:</strong> Объявите в модуле версию <code>2.10</code> и напишите скрипт, который требует минимум <code>2.00</code>, но не <code>3.00</code>. Объясните, что произойдёт во втором случае.</p>
+<p><strong>Подсказка:</strong> <code>our $VERSION = '2.10';</code>, <code>use My::Mod 2.00;</code> (если файл уже существует) или <code>My::Mod-&gt;VERSION(2.00)</code> при динамической загрузке.</p>
+<details><summary>Решение</summary>
+<pre><code># My/Mod.pm
+package My::Mod;
+our $VERSION = '2.10';
+sub hello { "hi" }
+1;
+
+# main.pl (модуль уже лежит в lib/)
+use lib 'lib';
+use My::Mod 2.00;
+print My::Mod::hello(), "\n";
+# use My::Mod 3.00;  # ошибка: версия 2.10 меньше 3.00
+
+# если модуль создаётся/загружается во время выполнения:
+# require My::Mod;
+# My::Mod-&gt;VERSION(2.00);</code></pre>
+<p>Файл: <code>solutions/ch11_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 11.4. Фазы и порядок</h3>
+<p><strong>Условие:</strong> Напишите программу с несколькими блоками <code>BEGIN</code>, <code>CHECK</code>, <code>INIT</code>, <code>END</code> и объясните порядок вывода.</p>
+<p><strong>Подсказка:</strong> <code>BEGIN</code> — FIFO при компиляции; <code>CHECK</code> — LIFO; <code>INIT</code> — FIFO; <code>END</code> — LIFO.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+BEGIN { print "B1\n" }
+BEGIN { print "B2\n" }
+CHECK { print "C1\n" }
+CHECK { print "C2\n" }
+INIT  { print "I1\n" }
+INIT  { print "I2\n" }
+END   { print "E1\n" }
+END   { print "E2\n" }
+
+print "RUN\n";</code></pre>
+<pre><code>B1
+B2
+C2
+C1
+I1
+I2
+RUN
+E2
+E1</code></pre>
+<p>Файл: <code>solutions/ch11_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 11.5. Загрузка по требованию</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>load($module)</code>, которая подключает модуль во время выполнения и сообщает, откуда он загружен (<code>%INC</code>). Обработайте ошибку.</p>
+<p><strong>Подсказка:</strong> <code>eval "require $module"; 1</code>, проверка <code>$@</code>, <code>$INC{"$module.pm"}</code> с заменой <code>::</code> на <code>/</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub load {
+    my ($module) = @_;
+    my $ok = eval "require $module; 1";
+    if (!$ok) {
+        warn "Не удалось загрузить $module: $@";
+        return;
+    }
+    (my $path = "$module.pm") =~ s{::}{/}g;
+    print "$module загружен из $INC{$path}\n";
+}
+
+load("Data::Dumper");
+load("No::Such::Module");</code></pre>
+<p>Файл: <code>solutions/ch11_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Модуль форматирования отчётов»</h2>
+<p><strong>Задание:</strong> Создайте модуль <code>Report::Simple</code> в файле <code>Report/Simple.pm</code> с функциями:</p>
+<ul>
+<li><code>table(\@rows, \@headers)</code> — печатает текстовую таблицу с выравниванием;</li>
+<li><code>csv(\@rows)</code> — печатает CSV с экранированием кавычек;</li>
+<li><code>summary(\@rows, $column)</code> — считает сумму, минимум, максимум и среднее по числовому столбцу.</li>
+</ul>
+<p>Экспортируйте функции по запросу через <code>@EXPORT_OK</code>, объявите <code>$VERSION</code>, напишите POD-заголовок и скрипт-пример, который подключает модуль через <code>use lib</code> и печатает отчёт.</p>
+<p><strong>Подсказки:</strong> <code>Exporter</code>, <code>sprintf</code>, <code>join</code>, экранирование двойных кавычек удвоением, проверка <code>looks_like_number</code> из <code>Scalar::Util</code>.</p>
+<p><strong>Критерии:</strong> модуль возвращает <code>1</code>, функции не конфликтуют с <code>main</code>, таблица выровнена, CSV корректен для значений с запятыми и кавычками.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Создайте модуль с <code>@EXPORT</code> и <code>@EXPORT_OK</code> и продемонстрируйте разницу между <code>use M qw(f)</code> и <code>use M</code>.</li>
+<li>Покажите, что произойдёт при двух модулях, экспортирующих одно имя, и как это исправить.</li>
+<li>Реализуйте простой плагинный загрузчик: подключает все <code>.pm</code> из каталога и вызывает у каждого функцию <code>register</code>.</li>
+<li>Объясните разницу между <code>use lib</code> и <code>push @INC</code> на примере двух <code>use</code> подряд.</li>
+<li>Напишите модуль, который при загрузке печатает версию Perl и ОС, но не делает ничего другого.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

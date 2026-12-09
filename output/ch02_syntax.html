@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 2. Синтаксис Perl</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch02">Глава 2. Синтаксис: объявления, операторы, комментарии</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Программа на Perl — это последовательность объявлений и операторов, выполняемых сверху вниз. Язык «свободный» (free-form): пробелы и отступы служат в основном для разделения лексем, а не для синтаксиса. Многие элементы необязательны — Perl угадывает намерения программиста (принцип DWIM — «делай что я имею в виду»).</p>
+<p>Объявлять в Perl нужно лишь форматы отчётов и подпрограммы (иногда и их не нужно). Скаляр хранит <code>undef</code>, пока ему не присвоено определённое значение. Простые операторы — это выражения, вычисляемые ради побочных эффектов, и они заканчиваются точкой с запятой. Любой простой оператор можно снабдить одним модификатором: <code>if</code>, <code>unless</code>, <code>while</code>, <code>until</code>, <code>for</code>/<code>foreach</code>, <code>when</code>.</p>
+<p>Составные операторы (<code>if</code>, <code>while</code>, <code>for</code>, <code>foreach</code>, блоки, <code>try</code>/<code>catch</code>, <code>defer</code>) всегда используют фигурные скобки. Для управления циклом есть <code>next</code>, <code>last</code>, <code>redo</code> и метки. Отдельно стоит знать «многоточие» <code>...</code> (заглушка), POD-документацию внутри кода и директивы строки <code>#line</code>.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Объявления</h3>
+<p>Объявлять в Perl нужно только форматы отчётов (report formats) и подпрограммы (а иногда и подпрограммы не нужно). Скалярная переменная хранит неопределённое значение (<code>undef</code>), пока ей не присвоено определённое значение — то есть что-либо, кроме <code>undef</code>. В числовом контексте <code>undef</code> трактуется как <code>0</code>; в строковом — как пустая строка <code>""</code>; а при использовании в качестве ссылки, которой не присваивают, — как ошибка. Если включены предупреждения (<code>warnings</code>), вы узнаете о неинициализированном значении каждый раз, когда трактуете <code>undef</code> как строку или число. Впрочем, обычно: булевы контексты вроде <code>if ($x) {}</code> освобождены от предупреждений (их интересует истинность, а не определённость). Операторы <code>++</code>, <code>--</code>, <code>+=</code>, <code>-=</code>, <code>.=</code>, работающие с неопределёнными переменными, тоже всегда освобождены от таких предупреждений.</p>
+<p>Объявление можно поместить везде, где может быть оператор, но оно не влияет на выполнение основной последовательности: все объявления действуют во время компиляции. Обычно их ставят в начало или конец скрипта. Однако при использовании лексически ограниченных приватных переменных, созданных <code>my()</code>, <code>state()</code> или <code>our()</code>, определение формата или подпрограммы должно находиться в той же области видимости блока, что и <code>my()</code>, если вы хотите получить доступ к этим приватным переменным.</p>
+<p>Объявление подпрограммы позволяет использовать её имя как списочный оператор с этого места программы. Можно объявить подпрограмму без определения: <code>sub myname;</code>. Такое «голое» объявление делает функцию списочным оператором, а не унарным, поэтому нужно быть осторожным со скобками (или использовать <code>or</code> вместо <code>||</code>). Оператор <code>||</code> связывается слишком сильно, чтобы стоять после списочных операторов. Скобки вокруг аргументов списочного оператора возвращают поведение, похожее на вызов функции. Либо прототип <code>($)</code> превращает подпрограмму в унарный оператор:</p>
+<pre><code>sub myname ($);
+$me = myname $0             || die "can't get myname";</code></pre>
+<p>Объявления подпрограмм также можно загрузить оператором <code>require</code> или загрузить и импортировать в своё пространство имён оператором <code>use</code> (см. <code>perlmod</code>).</p>
+<p>Последовательность операторов может содержать объявления лексически ограниченных переменных, но помимо объявления имени переменной объявление ведёт себя как обычный оператор и «разворачивается» в последовательности операторов как обычный оператор. То есть оно имеет и эффект во время компиляции, и эффект во время выполнения.</p>
+
+<h3>Комментарии</h3>
+<p>Текст от символа <code>#</code> до конца строки — комментарий, он игнорируется. Исключения — <code>#</code> внутри строки или регулярного выражения.</p>
+
+<h3>Простые операторы</h3>
+<p>Единственный вид простого оператора — выражение, вычисляемое ради побочных эффектов. Каждый простой оператор должен заканчиваться точкой с запятой, кроме случая, когда он последний в блоке (тогда точка с запятой необязательна). Но всё равно ставьте её, если блок занимает больше одной строки: возможно, вы добавите ещё строку. Заметьте: есть операторы вроде <code>eval {}</code>, <code>sub {}</code> и <code>do {}</code>, которые <em>выглядят</em> как составные операторы, но таковыми не являются — это просто термы в выражении, и при использовании последним элементом оператора им нужен явный терминатор.</p>
+
+<h3>Модификаторы операторов</h3>
+<p>Любой простой оператор может сопровождаться <em>одним</em> модификатором непосредственно перед завершающей точкой с запятой (или концом блока). Возможные модификаторы:</p>
+<pre><code>if EXPR
+unless EXPR
+while EXPR
+until EXPR
+for LIST
+foreach LIST
+when EXPR</code></pre>
+<p><code>EXPR</code> после модификатора называется «условием»; его истинность определяет поведение.</p>
+<p><code>if</code> выполняет оператор один раз, <em>если</em> условие истинно. <code>unless</code> — наоборот: выполняет, <em>если</em> условие ложно.</p>
+<pre><code>print "Basset hounds got long ears" if length $ear &gt;= 10;
+go_outside() and play() unless $is_raining;</code></pre>
+<p>Модификатор <code>for(each)</code> — итератор: выполняет оператор по разу для каждого элемента списка (с <code>$_</code>, поочерёдно связанной с каждым элементом). В этой форме нельзя задать C-подобный цикл или лексическую переменную итерации.</p>
+<pre><code>print "Hello $_!\n" for qw(world Dolly nurse);</code></pre>
+<p><code>while</code> повторяет оператор, <em>пока</em> условие истинно. Постфиксный <code>while</code> имеет ту же «магию» для некоторых условий, что и префиксный. <code>until</code> — наоборот: повторяет, пока условие ложно.</p>
+<pre><code># Оба считают от 0 до 10.
+print $i++ while $i &lt;= 10;
+print $j++ until $j &gt;  10;</code></pre>
+<p>Модификаторы <code>while</code> и <code>until</code> имеют обычную семантику «цикла while» (условие проверяется сначала), кроме случая применения к <code>do</code>-БЛОКУ: тогда блок выполняется один раз до проверки условия. Это позволяет писать циклы вида:</p>
+<pre><code>do {
+    $line = &lt;STDIN&gt;;
+    ...
+} until !defined($line) || $line eq ".\n"</code></pre>
+<p>Заметьте: операторы управления циклом (описанные ниже) <em>не работают</em> в такой конструкции, потому что модификаторы не принимают метки циклов. Можно вложить блок внутрь (для <code>next</code>/<code>redo</code>) или обернуть его (для <code>last</code>). Для <code>next</code> или <code>redo</code> просто удвойте фигурные скобки:</p>
+<pre><code>do {{
+    next if $x == $y;
+    # сделать что-то
+}} until $x++ &gt; $z;</code></pre>
+<p>Для <code>last</code> нужно обернуть блок:</p>
+<pre><code>{
+    do {
+        last if $x == $y**2;
+        # сделать что-то
+    } while $x++ &lt;= $z;
+}</code></pre>
+<p>Если нужны и <code>next</code>, и <code>last</code>, делайте и то и другое и используйте метку цикла:</p>
+<pre><code>LOOP: {
+    do {{
+        next if $x == $y;
+        last LOOP if $x == $y**2;
+        # сделать что-то
+    }} until $x++ &gt; $z;
+}</code></pre>
+<p><strong>ВНИМАНИЕ:</strong> поведение <code>my</code>, <code>state</code> или <code>our</code> с модификатором условия или цикла (например, <code>my $x if ...</code>) <em>не определено</em>. Значение переменной может быть <code>undef</code>, прежним присвоенным или вообще чем угодно. Не полагайтесь на это — «здесь водятся драконы».</p>
+<p>Модификатор <code>when</code> — экспериментальная возможность, появившаяся в Perl 5.14. Чтобы её использовать, включите <code>use v5.14</code>. Он действует только внутри цикла <code>foreach</code> или блока <code>given</code> и выполняет оператор только если истинно «умное сравнение» <code>$_ ~~ EXPR</code>. При выполнении оператор сопровождается <code>next</code> (внутри <code>foreach</code>) или <code>break</code> (внутри <code>given</code>).</p>
+
+<h3>Составные операторы</h3>
+<p>В Perl последовательность операторов, определяющая область видимости, называется блоком. Иногда блок ограничен файлом (для подключаемого файла или программы в целом), иногда — границами строки (для <code>eval</code>). Обычно же блок ограничен фигурными скобками (braces). Этот синтаксический конструкт мы называем БЛОКОМ. Поскольку фигурные скобки также служат для конструктора ссылки на хеш, иногда нужно устранить неоднозначность, поставив <code>;</code> сразу после открывающей скобки, чтобы Perl понял, что это начало блока. Чаще требуется обратное: поставить <code>+</code> перед открывающей скобкой, чтобы заставить интерпретировать её как конструктор ссылки на хеш.</p>
+<p>Для управления потоком можно использовать составные операторы:</p>
+<pre><code>if (EXPR) BLOCK
+if (EXPR) BLOCK else BLOCK
+if (EXPR) BLOCK elsif (EXPR) BLOCK ...
+
+unless (EXPR) BLOCK
+unless (EXPR) BLOCK else BLOCK
+unless (EXPR) BLOCK elsif (EXPR) BLOCK ...
+
+given (EXPR) BLOCK
+
+LABEL while (EXPR) BLOCK
+LABEL while (EXPR) BLOCK continue BLOCK
+
+LABEL until (EXPR) BLOCK
+LABEL until (EXPR) BLOCK continue BLOCK
+
+LABEL for (EXPR; EXPR; EXPR) BLOCK
+LABEL for VAR (LIST) BLOCK
+LABEL for VAR (LIST) BLOCK continue BLOCK
+
+LABEL foreach (EXPR; EXPR; EXPR) BLOCK
+LABEL foreach VAR (LIST) BLOCK
+LABEL foreach VAR (LIST) BLOCK continue BLOCK
+
+LABEL BLOCK
+LABEL BLOCK continue BLOCK
+
+PHASE BLOCK</code></pre>
+<p>С Perl 5.36 можно перебирать несколько значений за раз, указав список лексических переменных в скобках: <code>LABEL for my (VAR, VAR) (LIST) BLOCK</code>. Если включена возможность <code>try</code>, доступно:</p>
+<pre><code>try BLOCK catch (VAR) BLOCK
+try BLOCK catch (VAR) BLOCK finally BLOCK</code></pre>
+<p>Оператор <code>given</code> <em>не включается автоматически</em>. В отличие от C и Pascal, все эти конструкции в Perl определяются в терминах БЛОКОВ, а не операторов. Значит, фигурные скобки <em>обязательны</em> — «висячих» операторов нет. Вот четыре равнозначных способа:</p>
+<pre><code>if (!open(FOO)) { die "Can't open $FOO: $!" }
+die "Can't open $FOO: $!" unless open(FOO);
+open(FOO)  || die "Can't open $FOO: $!";
+open(FOO) ? () : die "Can't open $FOO: $!";   # немного экзотично</code></pre>
+<p>Оператор <code>if</code> прямолинеен. Поскольку БЛОКИ всегда ограничены фигурными скобками, никогда нет неоднозначности, к какому <code>if</code> относится <code>else</code>. <code>unless</code> — обратная по смыслу версия <code>if</code>; за ним тоже может следовать <code>else</code> (и даже <code>elsif</code>, хотя подумайте дважды, прежде чем так писать).</p>
+<p><code>while</code> выполняет блок, пока выражение истинно; <code>until</code> — пока ложно. LABEL необязательна и состоит из идентификатора с двоеточием; она идентифицирует цикл для <code>next</code>, <code>last</code> и <code>redo</code>. Без метки оператор управления относится к ближайшему объемлющему циклу (возможен динамический поиск по стеку вызовов; это вызывает предупреждение под <code>warnings</code>).</p>
+<p>Если условие <code>while</code> основано на итеративных выражениях — <code>readline</code>, оператор ввода <code>&lt;FILEHANDLE&gt;</code>, <code>readdir</code>, <code>glob</code>, оператор глоббинга <code>&lt;PATTERN&gt;</code>, <code>each</code> — оно получает «магическую» обработку: значение неявно присваивается <code>$_</code>, а условие проверяет <em>определённость</em>, а не обычную истинность.</p>
+<p>Если есть блок <code>continue</code>, он всегда выполняется прямо перед повторной проверкой условия. Так можно увеличивать переменную цикла даже при переходе через <code>next</code>.</p>
+<p>Когда блок предшествует ключевому слову фазы компиляции (<code>BEGIN</code>, <code>END</code>, <code>INIT</code>, <code>CHECK</code>, <code>UNITCHECK</code>), блок выполняется только в соответствующую фазу.</p>
+
+<h3>Управление циклом</h3>
+<p><code>next</code> начинает следующую итерацию цикла:</p>
+<pre><code>LINE: while (&lt;STDIN&gt;) {
+    next LINE if /^#/;      # пропустить комментарии
+    ...
+}</code></pre>
+<p><code>last</code> немедленно выходит из цикла; блок <code>continue</code>, если есть, не выполняется:</p>
+<pre><code>LINE: while (&lt;STDIN&gt;) {
+    last LINE if /^$/;      # выйти, когда заголовок кончился
+    ...
+}</code></pre>
+<p><code>redo</code> перезапускает тело цикла без повторной проверки условия; блок <code>continue</code> <em>не</em> выполняется. Обычно применяется, когда нужно «соврать» о только что введённых данных. Классический пример — обработка файла вроде <code>/etc/termcap</code>, где строки могут заканчиваться обратной косой чертой (продолжение):</p>
+<pre><code>while (&lt;&gt;) {
+    chomp;
+    if (s/\\$//) {
+        $_ .= &lt;&gt;;
+        redo unless eof();
+    }
+    # теперь обрабатываем $_
+}</code></pre>
+<p>Более явная версия:</p>
+<pre><code>LINE: while (defined($line = &lt;ARGV&gt;)) {
+    chomp($line);
+    if ($line =~ s/\\$//) {
+        $line .= &lt;ARGV&gt;;
+        redo LINE unless eof();   # не eof(ARGV)!
+    }
+    # теперь обрабатываем $line
+}</code></pre>
+<p>Если бы здесь был блок <code>continue</code>, он выполнялся бы только для строк, отброшенных регулярным выражением (так как <code>redo</code> пропускает <code>continue</code>). Блок <code>continue</code> часто используют для сброса счётчиков строк или одноразовых совпадений <code>m?pat?</code>:</p>
+<pre><code>while (&lt;&gt;) {
+    m?(fred)?    &amp;&amp; s//WILMA $1 WILMA/;
+    m?(barney)?  &amp;&amp; s//BETTY $1 BETTY/;
+    m?(homer)?   &amp;&amp; s//MARGE $1 MARGE/;
+} continue {
+    print "$ARGV $.: $_";
+    close ARGV  if eof;             # сбросить $.
+    reset       if eof;             # сбросить ?pat?
+}</code></pre>
+<p>Если заменить <code>while</code> на <code>until</code>, смысл теста меняется на обратный, но условие всё равно проверяется до первой итерации. Операторы управления циклом не работают в <code>if</code>/<code>unless</code> (это не циклы), но можно удвоить фигурные скобки, чтобы сделать блок «циклом из одной итерации»:</p>
+<pre><code>if (/pattern/) {{
+    last if /fred/;
+    next if /barney/;
+    # сделать что-то
+}}</code></pre>
+<p>Форма <code>while/if BLOCK BLOCK</code> из Perl 4 больше недоступна; заменяйте <code>if BLOCK</code> на <code>if (do BLOCK)</code>.</p>
+
+<h3>Циклы for</h3>
+<p>C-подобный <code>for</code> работает как соответствующий <code>while</code>. Вот эти два фрагмента эквивалентны:</p>
+<pre><code>for ($i = 1; $i &lt; 10; $i++) { ... }
+
+$i = 1;
+while ($i &lt; 10) { ... } continue { $i++ }</code></pre>
+<p>Одно небольшое отличие: если переменные объявлены через <code>my</code> в секции инициализации <code>for</code>, их лексическая область — ровно цикл <code>for</code> (тело и управляющие секции):</p>
+<pre><code>my $i = 'samba';
+for (my $i = 1; $i &lt;= 4; $i++) {
+    print "$i\n";
+}
+print "$i\n";</code></pre>
+<p>Выведет: 1 2 3 4 samba.</p>
+<p>Особый случай: если тест в <code>for</code> (или в соответствующем <code>while</code>) пуст, он считается истинным. То есть <code>for (;;) { ... }</code> и <code>while () { ... }</code> — бесконечные циклы.</p>
+<p>Кроме обычного перебора по индексам массива, <code>for</code> годится и для других задач. Например, чтобы не «зависать» при проверке конца файла на интерактивном дескрипторе:</p>
+<pre><code>$on_a_tty = -t STDIN &amp;&amp; -t STDOUT;
+sub prompt { print "yes? " if $on_a_tty }
+for ( prompt(); &lt;STDIN&gt;; prompt() ) {
+    # сделать что-то
+}</code></pre>
+<p>Условие <code>for</code> получает ту же «магию» для <code>readline</code> и т.п., что и условие <code>while</code>.</p>
+
+<h3>Циклы foreach</h3>
+<p><code>foreach</code> перебирает обычное списочное значение и поочерёдно присваивает скалярной переменной VAR каждый элемент списка. Если переменная предварена <code>my</code>, она лексически ограничена и видна только внутри цикла. Иначе переменная неявно локализуется в цикле и восстанавливает прежнее значение при выходе. Если переменная ранее объявлена через <code>my</code>, используется она, но всё равно локализуется в цикле. Эта неявная локализация происходит <em>только</em> для не-C-подобных циклов.</p>
+<p><code>foreach</code> — синоним <code>for</code>. Если VAR опущена, <code>$_</code> получает каждое значение. Если элемент LIST — lvalue, его можно изменить, меняя VAR в цикле. Иначе изменение не удастся. Иными словами, переменная <code>foreach</code> — неявный псевдоним (alias) каждого элемента списка.</p>
+<pre><code>for (@ary) { s/foo/bar/ }
+for my $elem (@elements) { $elem *= 2; }
+for $count (reverse(1..10), "BOOM") { print $count, "\n"; sleep(1); }
+for (1..15) { print "Merry Christmas\n"; }
+foreach $item (split(/:[\\\n:]*/, $ENV{TERMCAP})) { print "Item: $item\n"; }</code></pre>
+<p>Если LIST — просто один массив, <code>foreach</code> сильно запутается, если вы добавляете или удаляете элементы внутри тела (например, через <code>splice</code> или <code>push</code>). Не делайте так.</p>
+<p>С Perl 5.22 есть экспериментальный вариант, принимающий перед VAR обратную косую черту: тогда элементы LIST должны быть ссылками, а переменная станет псевдонимом каждого элемента (нужного типа). Требуется <code>use feature "refaliasing"</code>.</p>
+<p>С Perl 5.36 можно перебирать несколько значений за раз; итераторами могут быть только лексические скаляры:</p>
+<pre><code>foreach my ($foo, $bar, $baz) (@list) {
+    # обрабатываем по три за раз
+}
+
+foreach my ($key, $value) (%hash) {
+    # перебор хеша: хеш копируется в плоский список до начала цикла,
+    # ключи — копии, значения — псевдонимы
+}</code></pre>
+<p>Если размер LIST не кратен числу переменных-итераторов, на последней итерации «лишние» переменные становятся псевдонимами <code>undef</code>. Эти элементы не lvalue, их изменение не удастся.</p>
+<p>Сравните стиль C-программиста и «идиоматичный» Perl:</p>
+<pre><code>OUTER: for my $wid (@ary1) {
+INNER:   for my $jet (@ary2) {
+             next OUTER if $wid &gt; $jet;
+             $wid += $jet;
+         }
+       }</code></pre>
+<p>Это чище, безопаснее и быстрее: меньше шума, добавленный позже код между циклами не выполнится случайно, <code>next</code> явно переходит к внешнему циклу, а <code>foreach</code> выполняется быстрее эквивалентного C-подобного <code>for</code>.</p>
+<p>У цикла <code>for</code> есть возвращаемое значение (его можно захватить, обернув цикл в <code>do</code>), но оно <em>не определено</em> и может измениться без предупреждения. Не полагайтесь на него.</p>
+
+<h3>Обработка исключений try/catch</h3>
+<p>Синтаксис <code>try</code>/<code>catch</code> управляет обработкой исключений. Сначала включите его через <code>use feature 'try'</code>:</p>
+<pre><code>use feature 'try';
+
+try {
+    my $x = call_a_function();
+    $x &lt; 100 or die "Too big";
+    send_output($x);
+}
+catch ($e) {
+    warn "Unable to output a value; $e";
+}
+print "Finished\n";</code></pre>
+<p>Тело <code>catch</code> выполнится, если начальный блок вызвал условный <code>die</code> или если любая вызванная функция бросила неперехваченное исключение. Переменная <code>$e</code> содержит исключение. <code>catch</code> должен сразу сопровождаться объявлением переменной в скобках (ключевое слово <code>my</code> не нужно — подразумевается).</p>
+<p>Блоки <code>try</code> и <code>catch</code> могут содержать управляющие выражения (<code>return</code>, <code>goto</code>, <code>next</code>/<code>last</code>/<code>redo</code>). В частности, <code>return</code> внутри <code>try</code> возвращает из всей охватывающей функции — в отличие от <code>eval</code>, где он возвращает только из блока.</p>
+<p>Блоки могут сопровождаться третьим блоком <code>finally</code>, выполняемым после завершения конструкции:</p>
+<pre><code>try {
+    call_a_function();
+}
+catch ($e) {
+    warn "Unable to call; $e";
+}
+finally {
+    print "Finished\n";
+}</code></pre>
+<p><code>finally</code> эквивалентен блоку <code>defer</code>: вызывается и при успехе, и при исключении, и прямо перед передачей управления через <code>return</code>/<code>goto</code>. В отличие от <code>try</code>/<code>catch</code>, <code>finally</code> не может <code>return</code>, <code>goto</code> или использовать управление циклом. Синтаксис <code>finally</code> пока экспериментален и выдаёт предупреждение категории <code>experimental::try</code>.</p>
+
+<h3>Базовые БЛОКИ</h3>
+<p>БЛОК сам по себе (с меткой или без) семантически эквивалентен циклу, выполняющемуся один раз. Поэтому в нём можно использовать любые операторы управления циклом, чтобы выйти или перезапустить блок. (Это <em>НЕ</em> верно для <code>eval{}</code>, <code>sub{}</code> и, вопреки распространённому мнению, <code>do{}</code> — они не считаются циклами.) Блок <code>continue</code> необязателен.</p>
+<p>Конструкт БЛОК можно использовать для эмуляции case-структур:</p>
+<pre><code>SWITCH: {
+    if (/^abc/) { $abc = 1; last SWITCH; }
+    if (/^def/) { $def = 1; last SWITCH; }
+    if (/^xyz/) { $xyz = 1; last SWITCH; }
+    $nothing = 1;
+}</code></pre>
+<p>Также часто используют <code>foreach</code> для создания «топикализатора» и переключателя:</p>
+<pre><code>SWITCH:
+for ($var) {
+    if (/^abc/) { $abc = 1; last SWITCH; }
+    if (/^def/) { $def = 1; last SWITCH; }
+    if (/^xyz/) { $xyz = 1; last SWITCH; }
+    $nothing = 1;
+}</code></pre>
+<p>Такие конструкции часты, потому что старые версии Perl не имели официального <code>switch</code>, а новый вариант (см. ниже) остаётся экспериментальным и иногда запутанным.</p>
+
+<h3>Блоки defer</h3>
+<p>Блок с модификатором <code>defer</code> задаёт код, который выполнится позже, при выходе из области видимости. <code>defer</code> может появляться везде, где разрешён обычный блок или оператор. Если выполнение доходит до этого оператора, тело блока сохраняется на потом, но не вызывается немедленно. Когда управление покидает охватывающий блок по любой причине, сохранённый блок выполняется «по пути». Это отложенное выполнение (аналог <code>try/finally</code> в других языках).</p>
+<pre><code>use feature 'defer';
+
+{
+    say "This happens first";
+    defer { say "This happens last"; }
+    say "And this happens inbetween";
+}</code></pre>
+<p>Несколько <code>defer</code> в одной области выполняются в порядке LIFO (последний достигнутый — первым). Блок вызывается при обычном выходе, явном <code>return</code>, исключениях от <code>die</code> или проброшенных функциях, <code>goto</code>, а также при <code>next</code>/<code>last</code>/<code>redo</code>. Если управление не дошло до <code>defer</code>, его тело не сохраняется (в отличие от <code>END</code>, который всегда ставится компилятором в очередь).</p>
+<p><code>defer</code> не может менять поток управления окружающего кода: не может заставить функцию вернуться, перейти по метке или управлять внешним циклом. Внутри самого тела <code>defer</code> такие конструкции разрешены.</p>
+
+<h3>Операторы switch (given/when)</h3>
+<p>Возможность <code>switch</code> не рекомендуется для нового кода и сохранена для обратной совместимости. Включить её можно так:</p>
+<pre><code>use feature "switch";</code></pre>
+<p>Она также включается при объявлении версии Perl между 5.10 и 5.34 (например, <code>use v5.14;</code>). Под этой возможностью Perl получает ключевые слова <code>given</code>, <code>when</code>, <code>default</code>, <code>continue</code> и <code>break</code>. <code>given</code> и <code>when</code> аналогичны <code>switch</code> и <code>case</code> в других языках (но <code>continue</code> — нет):</p>
+<pre><code>use v5.10.1;
+given ($var) {
+    when (/^abc/) { $abc = 1 }
+    when (/^def/) { $def = 1 }
+    when (/^xyz/) { $xyz = 1 }
+    default       { $nothing = 1 }
+}</code></pre>
+<p>Аргументы <code>given</code> и <code>when</code> берутся в скалярном контексте, а <code>given</code> присваивает своё значение в <code>$_</code>. Что именно делает <code>when(EXPR)</code>, описать точно трудно: обычно это неявное умное сравнение <code>$_ ~~ EXPR</code>, но есть исключения (вызов пользовательской подпрограммы/метода, сопоставление с регулярным выражением, явный <code>~~</code>, булевы сравнения, <code>defined/exists/eof</code>, отрицания, файловые тесты, flip-flop).</p>
+<p><code>break</code> выходит из охватывающего блока <code>given</code>; каждый блок <code>when</code> неявно завершается <code>break</code>. <code>continue</code> обеспечивает «проваливание» к следующему <code>when</code>/<code>default</code>:</p>
+<pre><code>given($foo) {
+    when (/x/) { say '$foo contains an x'; continue }
+    when (/y/) { say '$foo contains a y'            }
+    default    { say '$foo does not contain a y'    }
+}</code></pre>
+<p>Из-за исторической ошибки реализации между Perl 5.10 и 5.16 <code>$_</code> в <code>given</code> была лексической копией, а не динамическим псевдонимом. Ошибка исправлена в Perl 5.18. Если код должен работать на старых версиях, используйте <code>foreach</code> как топикализатор.</p>
+
+<h3>goto</h3>
+<p>Perl поддерживает <code>goto</code>. Есть три формы: <code>goto</code>-МЕТКА, <code>goto</code>-ВЫРАЖЕНИЕ и <code>goto</code>-&amp;ИМЯ. Метка цикла не является допустимой целью <code>goto</code> — это просто имя цикла.</p>
+<p><code>goto</code>-МЕТКА находит оператор с меткой и продолжает выполнение там; нельзя входить в конструкты, требующие инициализации (подпрограмма, цикл <code>foreach</code>) или оптимизированные прочь. Можно уходить почти куда угодно в динамической области, включая выход из подпрограмм, но обычно лучше <code>last</code> или <code>die</code>.</p>
+<p><code>goto</code>-ВЫРАЖЕНИЕ ожидает имя метки, разрешаемое динамически (вычисляемый <code>goto</code>):</p>
+<pre><code>goto(("FOO", "BAR", "GLARCH")[$i]);</code></pre>
+<p><code>goto</code>-&amp;ИМЯ очень «магична»: подставляет вызов именованной подпрограммы вместо текущей. Используется в <code>AUTOLOAD()</code>, когда нужно загрузить другую подпрограмму и притвориться, что вызвали её. После <code>goto</code> даже <code>caller()</code> не скажет, что сначала вызвали эту. Почти всегда лучше использовать структурированные <code>next</code>/<code>last</code>/<code>redo</code> или пару <code>eval{}</code>/<code>die()</code>.</p>
+
+<h3>Оператор-многоточие</h3>
+<p>С Perl 5.12 принимается многоточие <code>...</code> как заполнитель для ещё не реализованного кода. Perl разбирает его без ошибки, но при попытке выполнения бросает исключение с текстом <code>Unimplemented</code>:</p>
+<pre><code>use v5.12;
+sub unimplemented { ... }
+eval { unimplemented() };
+if ($@ =~ /^Unimplemented at /) {
+    say "I found an ellipsis!";
+}</code></pre>
+<p>Многоточие может стоять только вместо целого оператора, но не вместо выражения в составе большего оператора. Например, <code>print ...;</code> или <code>$flub = 5 + ...;</code> — синтаксические ошибки. В неоднозначном случае <code>{ ... }</code> поставьте <code>;</code> перед многоточием, чтобы Perl понял, что это блок, а не конструктор ссылки на хеш. Неофициально его называют «yada-yada» или «triple-dot», но настоящее имя — ellipsis.</p>
+
+<h3>POD: встроенная документация</h3>
+<p>Perl умеет смешивать документацию с исходным кодом. Если компилятор, ожидая начало нового оператора, встречает строку, начинающуюся со знака равенства и слова (например, <code>=head1 Here There Be Pods!</code>), то этот текст и весь последующий до строки, начинающейся с <code>=cut</code>, игнорируется. Формат промежуточного текста описан в <code>perlpod</code>. Это позволяет свободно смешивать код и документацию. Трансляторы POD должны смотреть только на абзацы, начинающиеся с директивы POD, тогда как компилятор знает, что искать POD-экранирование даже в середине абзаца.</p>
+<p>POD-директивы можно также использовать, чтобы быстро «закомментировать» участок кода.</p>
+
+<h3>Простые старые комментарии (не совсем!)</h3>
+<p>Perl обрабатывает директивы строки, во многом как препроцессор C. С их помощью можно управлять представлением Perl об именах файлов и номерах строк в сообщениях об ошибках и предупреждениях (особенно для строк, обрабатываемых <code>eval()</code>). Синтаксис почти как у большинства препроцессоров C; он соответствует регулярному выражению:</p>
+<pre><code># пример: '# line 42 "new_filename.plx"'
+/^\#   \s*
+  line \s+ (\d+)   \s*
+  (?:\s("?)([^"]+)\g2)? \s*
+ $/x</code></pre>
+<p>где <code>$1</code> — номер строки для следующей строки, а <code>$3</code> — необязательное имя файла (в кавычках или без). Перед <code>#</code> не должно быть пробелов, в отличие от современных препроцессоров C. Есть очевидная ловушка: отладчики и профилировщики покажут только последнюю исходную строку с данным номером в файле. Не создавайте коллизий номеров строк в коде, который будете отлаживать.</p>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Модификаторы операторов</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my @nums = (1 .. 10);
+print "$_\n" for @nums;              # цикл-модификатор
+print "Чётное: $_\n" if $_ % 2 == 0 for @nums;  # нельзя два модификатора!
+</code></pre>
+<p>Замечание: два модификатора подряд недопустимы — это типичная ошибка. Правильно — вложить условие в тело цикла.</p>
+
+<h3>Пример 2. next / last / redo</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+for my $i (1 .. 5) {
+    next if $i == 2;      # пропустить 2
+    last if $i == 5;      # остановиться на 5
+    print "i = $i\n";
+}
+</code></pre>
+
+<h3>Пример 3. foreach и псевдонимы</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my @nums = (1, 2, 3);
+for my $n (@nums) {
+    $n *= 10;             # меняет сам массив!
+}
+print join(", ", @nums), "\n";   # 10, 20, 30
+</code></pre>
+
+<h3>Пример 4. Метки циклов</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+OUTER: for my $i (1 .. 3) {
+    for my $j (1 .. 3) {
+        next OUTER if $j == 2;   # сразу к следующему $i
+        print "$i-$j\n";
+    }
+}
+</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Выполнить при условии</td><td><code>выражение if условие;</code></td></tr>
+<tr><td>Пропустить итерацию</td><td><code>next;</code></td></tr>
+<tr><td>Выйти из цикла</td><td><code>last;</code></td></tr>
+<tr><td>Перейти к внешнему циклу</td><td><code>next МЕТКА;</code></td></tr>
+<tr><td>Повторить итерацию без проверки</td><td><code>redo;</code></td></tr>
+<tr><td>Заглушка для кода</td><td><code>...</code></td></tr>
+<tr><td>Документация внутри кода</td><td><code>=head1 ... =cut</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong>Только один модификатор.</strong> <code>print if $a for @b</code> — ошибка. Вкладывайте условия или используйте <code>grep</code>.</li>
+<li><strong><code>my ... if ...</code> — неопределённое поведение.</strong> Никогда не пишите <code>my $x if $cond</code>.</li>
+<li><strong>Фигурные скобки обязательны.</strong> В Perl нет «висячих» операторов без блоков, как в C.</li>
+<li><strong>Неоднозначность <code>{}</code>.</strong> <code>{ ... }</code> может быть блоком или ссылкой на хеш. Ставьте <code>;</code> или <code>+</code> для уточнения.</li>
+<li><strong><code>foreach</code> — псевдоним.</strong> Изменение переменной цикла меняет исходный массив (если элемент — lvalue).</li>
+<li><strong>Не меняйте массив во время <code>foreach</code> по нему.</strong> <code>push</code>/<code>splice</code> внутри цикла по тому же массиву дают непредсказуемый результат.</li>
+<li><strong><code>goto</code> — почти всегда плохо.</strong> Используйте <code>next</code>/<code>last</code>/<code>redo</code> или исключения.</li>
+<li><strong><code>given</code>/<code>when</code> устарели.</strong> Для нового кода предпочтительны обычные <code>if</code>/<code>elsif</code> или <code>for</code> + <code>when</code> из современных версий.</li>
+<li><strong><code>try</code>/<code>finally</code>/<code>defer</code> — экспериментальны.</strong> Требуют <code>use feature</code> и могут выдавать предупреждения.</li>
+<li><strong>Точка с запятой.</strong> Ставьте её всегда, даже перед закрывающей скобкой, если блок многострочный.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 2.1. FizzBuzz</h3>
+<p><strong>Условие:</strong> Выведите числа от 1 до 30; для кратных 3 — «Fizz», для кратных 5 — «Buzz», для кратных 15 — «FizzBuzz».</p>
+<p><strong>Подсказка:</strong> Проверяйте кратность 15 первой, затем 3 и 5.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+for my $i (1 .. 30) {
+    if    ($i % 15 == 0) { print "FizzBuzz\n" }
+    elsif ($i % 3  == 0) { print "Fizz\n" }
+    elsif ($i % 5  == 0) { print "Buzz\n" }
+    else                 { print "$i\n" }
+}</code></pre>
+<p>Файл: <code>solutions/ch02_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 2.2. Сумма с пропуском</h3>
+<p><strong>Условие:</strong> Просуммируйте числа от 1 до 100, пропустив кратные 7, и остановитесь, если сумма превысит 1000.</p>
+<p><strong>Подсказка:</strong> <code>next</code> и <code>last</code> внутри цикла.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+my $sum = 0;
+for my $i (1 .. 100) {
+    next if $i % 7 == 0;
+    $sum += $i;
+    last if $sum &gt; 1000;
+}
+print "Сумма: $sum\n";</code></pre>
+<p>Файл: <code>solutions/ch02_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 2.3. Таблица умножения с метками</h3>
+<p><strong>Условие:</strong> Напечатайте таблицу умножения 1..5, но пропустите всю строку для множителя 3.</p>
+<p><strong>Подсказка:</strong> Используйте метку внешнего цикла и <code>next МЕТКА</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+ROW: for my $i (1 .. 5) {
+    next ROW if $i == 3;
+    for my $j (1 .. 5) {
+        print $i * $j, "\t";
+    }
+    print "\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch02_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 2.4. Обработка строк с продолжением</h3>
+<p><strong>Условие:</strong> Смоделируйте чтение «логических строк», где строка, оканчивающаяся обратной косой чертой, продолжается на следующей. Дан массив строк; склейте продолжения.</p>
+<p><strong>Подсказка:</strong> Используйте <code>redo</code> или простой накопитель.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+my @input = ("abc\\", "def", "ghi", "jkl\\", "mno");
+my @logical;
+my $current = "";
+for my $line (@input) {
+    if ($line =~ s/\\$//) {
+        $current .= $line;
+    } else {
+        push @logical, $current . $line;
+        $current = "";
+    }
+}
+push @logical, $current if length $current;
+print "$_\n" for @logical;</code></pre>
+<p>Файл: <code>solutions/ch02_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 2.5. Эмуляция switch через блок</h3>
+<p><strong>Условие:</strong> Без <code>given/when</code> реализуйте выбор действия по строке (<code>"add"</code>, <code>"sub"</code>, <code>"mul"</code>) с помощью блока и <code>last</code>.</p>
+<p><strong>Подсказка:</strong> Конструкция <code>SWITCH: { ... last SWITCH; ... }</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+my $op = "mul";
+my $result;
+SWITCH: {
+    if ($op eq "add") { $result = 1 + 2; last SWITCH; }
+    if ($op eq "sub") { $result = 1 - 2; last SWITCH; }
+    if ($op eq "mul") { $result = 1 * 2; last SWITCH; }
+    $result = "unknown op";
+}
+print "Результат: $result\n";</code></pre>
+<p>Файл: <code>solutions/ch02_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Калькулятор выражений»</h2>
+<p><strong>Задание:</strong> Напишите скрипт, который читает строки вида <code>ЧИСЛО ОПЕРАЦИЯ ЧИСЛО</code> (например, <code>5 + 3</code>) из стандартного ввода до пустой строки и печатает результат. Поддержите <code>+ - * /</code>. Обработайте деление на ноль и некорректный ввод.</p>
+<p><strong>Подсказки:</strong> <code>while (my $line = &lt;STDIN&gt;)</code>, <code>split</code>, <code>given/when</code> или <code>if/elsif</code>, <code>last</code> для выхода. Используйте <code>die</code>/<code>warn</code> для ошибок.</p>
+<p><strong>Критерии:</strong> корректно считает все четыре операции, не падает на делении на ноль, понятно сообщает об ошибках.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Перепишите C-подобный цикл <code>for (my $i=0; $i&lt;10; $i++)</code> в идиоматичный <code>foreach</code>.</li>
+<li>Реализуйте вывод чисел Фибоначчи до 1000 с помощью <code>while</code>.</li>
+<li>Напишите цикл, который читает строки и останавливается на строке <code>__END__</code>.</li>
+<li>С помощью <code>do { ... } until</code> реализуйте запрос пароля до совпадения.</li>
+<li>Объясните (и проверьте кодом), что произойдёт при изменении массива внутри <code>foreach</code> по нему.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 9. Файлы, каталоги и потоки</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch09">Глава 9. Файлы, каталоги и потоки</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Любой ввод-вывод в Perl идёт через <strong>файловые дескрипторы</strong> (filehandles) — внутренние имена, связанные с внешними файлами, каналами или сокетами. Функция <code>open</code> создаёт связь, <code>close</code> разрывает её. При запуске уже открыты <code>STDIN</code>, <code>STDOUT</code>, <code>STDERR</code> и <code>ARGV</code>.</p>
+<p>Современный способ — трёхаргументный <code>open</code> с явным режимом и кодировкой: <code>open(my $fh, "&lt; :encoding(UTF-8)", $path) or die $!</code>. Режимы: <code>&lt;</code> — чтение, <code>&gt;</code> — запись с очисткой, <code>&gt;&gt;</code> — дописывание, <code>+&lt;</code>/<code>+&gt;</code> — чтение-запись (для текста обычно не нужны).</p>
+<p>Для чтения используются <code>&lt;$fh&gt;</code> (строка), <code>read</code> (блок байтов), <code>getc</code>; для записи — <code>print</code>, <code>printf</code>, <code>say</code>. Каталоги читают через <code>opendir</code>/<code>readdir</code>, файлы проверяют операторами <code>-e</code>, <code>-f</code>, <code>-d</code>, <code>-s</code>. Каналы (<code>open ... "-|"</code> и <code>"|-"</code>) позволяют общаться с внешними программами; список аргументов безопаснее строки с shell-метасимволами.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Дескрипторы и предоткрытые потоки</h3>
+<p>Файловый дескриптор — внутреннее имя внешнего файла. <code>open</code> связывает имя с файлом, <code>close</code> — разрывает связь. Некоторые дескрипторы уже открыты: <code>STDIN</code>, <code>STDOUT</code>, <code>STDERR</code>, <code>ARGV</code>. Их имена в верхнем регистре зарезервированы Perl, как <code>@ARGV</code> и <code>%ENV</code>; внешние связи устанавливает оболочка.</p>
+<pre><code>print STDERR "Отладочное сообщение.\n";
+
+print STDOUT "Введите что-нибудь: ";
+my $response = &lt;STDIN&gt; // die "нет ввода?";
+print STDOUT "Спасибо!\n";
+
+while (&lt;ARGV&gt;) { ... }</code></pre>
+<p>Все остальные дескрипторы нужно открывать самостоятельно. Самый распространённый вызов — три аргумента и результат:</p>
+<pre><code>OK = open(HANDLE, MODE, PATHNAME)</code></pre>
+<p><code>OK</code> определён при успехе и <code>undef</code> при ошибке; <code>HANDLE</code> — неопределённая скалярная переменная, которую <code>open</code> заполнит ссылкой на новый дескриптор; <code>MODE</code> — режим доступа и кодировка; <code>PATHNAME</code> — внешнее имя файла.</p>
+<p>Открытие файла обычно <em>не блокирует</em> его. Для блокировок смотрите <code>perlfaq5</code> и <code>flock</code>.</p>
+
+<h3>Чтение текстовых файлов</h3>
+<pre><code>my $filename = "/some/path/to/a/textfile/goes/here";
+my $encoding = ":encoding(UTF-8)";
+my $handle   = undef;     # заполнится при успехе
+
+open($handle, "&lt; $encoding", $filename)
+    || die "$0: не могу открыть $filename для чтения: $!";</code></pre>
+<p><code>&lt;</code> открывает файл только для чтения. При успехе Perl выделяет новый дескриптор и записывает ссылку в <code>$handle</code>. Далее работают <code>readline</code>, <code>read</code>, <code>getc</code>, <code>sysread</code>:</p>
+<pre><code>$line = readline($handle);
+$line = &lt;$handle&gt;;          # то же самое</code></pre>
+<p><code>readline</code> возвращает <code>undef</code> в конце файла или при ошибке. Проверяйте <code>defined</code>:</p>
+<pre><code>$line = &lt;$handle&gt;;
+if (defined $line) {
+    # обработать строку
+} else {
+    # строки нет
+}
+
+$line = &lt;$handle&gt; // die "нет ввода";</code></pre>
+<p>Если конец файла — нормальное событие, не выходите из программы; выйдите из цикла и отдельно проверьте <code>$!</code>:</p>
+<pre><code>while (&lt;$handle&gt;) {
+    # работа с $_
+}
+if ($!) {
+    die "неожиданная ошибка чтения $filename: $!";
+}</code></pre>
+<p><strong>Кодировки.</strong> Чтобы не указывать кодировку каждый раз, задайте её прагмой:</p>
+<pre><code>use open qw&lt; :encoding(UTF-8) &gt;;
+
+open($handle, "&lt;", $filename)
+    || die "$0: не могу открыть $filename: $!";</code></pre>
+<p>Но никогда не используйте «голый» <code>&lt;</code> без настроенной кодировки: Perl не знает, какой из множества текстовых форматов у вас, и не сможет корректно превратить байты в символы. Другие кодировки: <code>ASCII</code>, <code>ISO-8859-1</code>, <code>ISO-8859-15</code>, <code>Windows-1252</code>, <code>MacRoman</code>, <code>UTF-16LE</code>.</p>
+
+<h3>Запись текстовых файлов</h3>
+<p>При записи нужно решить, что делать с существующим содержимым: сохранить или уничтожить.</p>
+<p><strong>Дописывание</strong> — режим <code>&gt;&gt;</code>. Файл создаётся, если его нет; существующее содержимое остаётся, новый текст пишется в конец:</p>
+<pre><code>open($handle, "&gt;&gt; $encoding", $filename)
+    || die "$0: не могу открыть $filename для дописывания: $!";
+
+print $handle "новая строка\n";</code></pre>
+<p><strong>Перезапись</strong> — режим <code>&gt;</code>. Файл очищается до начала записи:</p>
+<pre><code>open($handle, "&gt; $encoding", $filename)
+    || die "$0: не могу открыть $filename для записи: $!";</code></pre>
+<p>После открытия доступны <code>print</code>, <code>printf</code>, <code>say</code>, <code>write</code>, <code>syswrite</code>. Режим «чтение-запись» для текстовых файлов лучше не использовать: он редко ведёт себя так, как ожидается.</p>
+<p>Всегда проверяйте результат <code>print</code>, если потеря данных критична:</p>
+<pre><code>print $handle $data
+    or die "ошибка записи в $filename: $!";</code></pre>
+
+<h3>Двоичные файлы</h3>
+<p>Для двоичных данных вместо кодировки указывают <code>:raw :bytes</code>:</p>
+<pre><code>my $encoding = ":raw :bytes";
+open($handle, "&lt; $encoding", $filename)
+    || die "$0: не могу открыть $filename: $!";</code></pre>
+<p>Уже открытый дескриптор переводят в двоичный режим через <code>binmode</code>:</p>
+<pre><code>binmode($handle)   || die "binmode не удался";
+binmode(STDIN)     || die "binmode STDIN не удался";
+binmode(STDOUT)    || die "binmode STDOUT не удался";
+
+binmode(STDIN,  ":encoding(MacRoman)") || die "binmode STDIN";
+binmode(STDOUT, ":encoding(UTF-8)")    || die "binmode STDOUT";</code></pre>
+<p>Копирование двоичного файла блоками:</p>
+<pre><code>my $BUFSIZ   = 64 * (2 ** 10);
+my $name_in  = "/some/input/file";
+my $name_out = "/some/output/file";
+
+my ($in_fh, $out_fh, $buffer);
+
+open($in_fh,  "&lt;", $name_in)
+    || die "$0: не могу открыть $name_in: $!";
+open($out_fh, "&gt;", $name_out)
+    || die "$0: не могу открыть $name_out: $!";
+
+for my $fh ($in_fh, $out_fh) {
+    binmode($fh) || die "binmode не удался";
+}
+
+while (read($in_fh, $buffer, $BUFSIZ)) {
+    unless (print $out_fh $buffer) {
+        die "не могу писать в $name_out: $!";
+    }
+}
+
+close($in_fh)  || die "не могу закрыть $name_in: $!";
+close($out_fh) || die "не могу закрыть $name_out: $!";</code></pre>
+
+<h3>Каналы (pipes)</h3>
+<p>Дескриптор можно открыть не в файл, а во внешнюю программу. <code>"-|"</code> — канал для чтения вывода программы, <code>"|-"</code> — для передачи данных программе.</p>
+<pre><code>open(my $sort_fh, '-|', 'sort -u unsorted/*.txt')
+    or die "не могу открыть канал в sort: $!";
+
+while (my $line = &lt;$sort_fh&gt;) {
+    # обработать отсортированную строку
+}</code></pre>
+<p>Канал для записи:</p>
+<pre><code>open(my $cat_fh, '|-', 'cat -n &gt; numbered.txt')
+    or die "не могу открыть канал в cat: $!";
+
+for my $line (@processed) {
+    print $cat_fh $line;
+}</code></pre>
+<p>Символ <code>&gt;</code> в третьем аргументе — часть shell-команды, а не режим <code>open</code>; Perl не придаёт ему особого смысла.</p>
+<p><strong>Список аргументов безопаснее строки.</strong> Если команда передаётся списком, Perl запускает её напрямую, без shell:</p>
+<pre><code>open(my $sort_fh, '-|', 'sort', '-u', glob('unsorted/*.txt'))
+    or die "не могу открыть канал в sort: $!";</code></pre>
+<p>Так shell не интерпретирует специальные символы в аргументах — это защищает от инъекций, когда аргументы приходят из переменных. Если же метасимвол нужен намеренно (например, <code>*</code>), используйте <code>glob</code>, как выше. Списочная форма работает на Unix-системах с настоящим <code>fork</code> (Linux, macOS), а на Windows — с Perl 5.22 и новее.</p>
+
+<h3>Проверка файлов</h3>
+<p>Унарные операторы <code>-X</code> проверяют свойства файла. Аргумент — имя файла, дескриптор или каталог; без аргумента проверяется <code>$_</code> (кроме <code>-t</code>, проверяющего STDIN). Возвращают 1 при истине, <code>''</code> при лжи, <code>undef</code> и устанавливают <code>$!</code>, если файл не существует или недоступен.</p>
+<table class="cookbook-table">
+<tr><th>Оператор</th><th>Проверяет</th></tr>
+<tr><td><code>-e</code></td><td>файл существует</td></tr>
+<tr><td><code>-f</code></td><td>обычный файл</td></tr>
+<tr><td><code>-d</code></td><td>каталог</td></tr>
+<tr><td><code>-l</code></td><td>символическая ссылка</td></tr>
+<tr><td><code>-z</code></td><td>файл пуст</td></tr>
+<tr><td><code>-s</code></td><td>непустой; возвращает размер в байтах</td></tr>
+<tr><td><code>-r</code> / <code>-w</code> / <code>-x</code></td><td>доступен на чтение / запись / исполнение</td></tr>
+<tr><td><code>-T</code> / <code>-B</code></td><td>похож на текст / на двоичные данные</td></tr>
+<tr><td><code>-M</code> / <code>-A</code></td><td>сколько дней назад изменён / прочитан</td></tr>
+</table>
+<pre><code>die "нет файла: $file" unless -e $file;
+die "это каталог" if -d $file;
+printf "%s: %d байт\n", $file, -s $file;
+
+while (&lt;&gt;) {
+    chomp;
+    next unless -f $_;
+    # ...
+}</code></pre>
+
+<h3>Каталоги</h3>
+<pre><code>my $dir = "/tmp";
+opendir(my $dh, $dir) or die "не могу открыть $dir: $!";
+my @entries = readdir($dh);
+closedir($dh);
+
+for my $name (sort @entries) {
+    next if $name eq '.' || $name eq '..';
+    my $path = "$dir/$name";
+    print "$path\n" if -f $path;
+}</code></pre>
+<p><code>glob</code> даёт более удобный доступ по шаблону:</p>
+<pre><code>my @pl = glob("*.pl");
+my @all = &lt;*.txt&gt;;          # старый синтаксис, эквивалентен glob</code></pre>
+<p>Работа с путями переносимо — через <code>File::Spec</code> или <code>Path::Tiny</code>; создание каталогов — <code>mkdir</code>/<code>File::Path::make_path</code>; временные файлы — <code>File::Temp</code>:</p>
+<pre><code>use File::Temp qw(tempfile);
+my ($fh, $name) = tempfile(SUFFIX =&gt; ".tmp", UNLINK =&gt; 1);
+print $fh "временные данные\n";
+close($fh);</code></pre>
+
+<h3>Удаление, переименование, копирование</h3>
+<pre><code>unlink "old.txt"          or die "не могу удалить: $!";
+rename "a.txt", "b.txt"   or die "не могу переименовать: $!";
+mkdir "newdir", 0755      or die "не могу создать каталог: $!";
+
+# копирование — вручную или через File::Copy
+use File::Copy qw(copy move);
+copy("src.txt", "dst.txt") or die "копирование не удалось: $!";
+move("a.txt", "b.txt")     or die "перемещение не удалось: $!";</code></pre>
+
+<h3>Безопасность при работе с файлами</h3>
+<ul>
+<li><strong>Всегда три аргумента.</strong> <code>open($fh, $mode, $path)</code> не даёт имени файла начинаться с <code>&gt;</code> или <code>|</code> и превращаться в команду.</li>
+<li><strong>Не доверяйте пути из ввода.</strong> Проверяйте, что путь не выходит за пределы каталога: <code>File::Spec-&gt;canonpath</code>, <code>File::Basename</code>, белый список.</li>
+<li><strong>Проверяйте <code>open</code> и <code>close</code>.</strong> <code>$!</code> содержит причину ошибки.</li>
+<li><strong>Не используйте <code>/e</code> и shell-строки с вводом пользователя.</strong> Для каналов — списочная форма.</li>
+<li><strong>Временные файлы — только <code>File::Temp</code>.</strong> Предсказуемые имена в <code>/tmp</code> — классическая уязвимость.</li>
+<li><strong>Права.</strong> <code>umask</code> и режим <code>mkdir</code> влияют на доступ; не создавайте файлы с правами 0777.</li>
+</ul>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Чтение файла с обработкой ошибок</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my $file = "data.txt";
+
+open(my $fh, "&lt; :encoding(UTF-8)", $file)
+    or die "Не могу открыть '$file': $!";
+
+my $lines = 0;
+my $chars = 0;
+while (my $line = &lt;$fh&gt;) {
+    $lines++;
+    chomp $line;
+    $chars += length $line;
+}
+close($fh) or die "Не могу закрыть '$file': $!";
+
+print "Строк: $lines, символов: $chars\n";</code></pre>
+<p>Если файла нет, скрипт завершится с понятным сообщением, а не «молча» продолжит работу.</p>
+
+<h3>Пример 2. Запись отчёта и дописывание лога</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my @rows = (
+    [ "Анна",  120 ],
+    [ "Борис",  90 ],
+);
+
+open(my $out, "&gt; :encoding(UTF-8)", "report.txt")
+    or die "Не могу создать report.txt: $!";
+printf $out "%-10s %5s\n", "Имя", "Балл";
+for my $r (@rows) {
+    printf $out "%-10s %5d\n", $r-&gt;[0], $r-&gt;[1];
+}
+close($out) or die "Ошибка закрытия report.txt: $!";
+
+open(my $log, "&gt;&gt; :encoding(UTF-8)", "app.log")
+    or die "Не могу открыть app.log: $!";
+print $log scalar(localtime), " отчёт записан\n";
+close($log) or die "Ошибка закрытия app.log: $!";</code></pre>
+
+<h3>Пример 3. Обход каталога</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $dir = ".";
+opendir(my $dh, $dir) or die "Не могу открыть '$dir': $!";
+my @files = grep { -f "$dir/$_" } readdir($dh);
+closedir($dh);
+
+@files = sort @files;
+print "Файлов: ", scalar @files, "\n";
+print "  $_\n" for @files;</code></pre>
+
+<h3>Пример 4. Двоичное копирование</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my ($src, $dst) = @ARGV;
+die "Использование: $0 &lt;откуда&gt; &lt;куда&gt;\n" unless $src &amp;&amp; $dst;
+
+open(my $in,  "&lt; :raw :bytes", $src) or die "Не могу открыть $src: $!";
+open(my $out, "&gt; :raw :bytes", $dst) or die "Не могу открыть $dst: $!";
+
+my $buf;
+while (read($in, $buf, 65536)) {
+    print $out $buf or die "Ошибка записи в $dst: $!";
+}
+close($in)  or die "Ошибка закрытия $src: $!";
+close($out) or die "Ошибка закрытия $dst: $!";
+
+print "Скопировано: $src -&gt; $dst\n";</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Открыть на чтение</td><td><code>open(my $fh, "&lt;", $f) or die $!</code></td></tr>
+<tr><td>Открыть с UTF-8</td><td><code>open(my $fh, "&lt; :encoding(UTF-8)", $f)</code></td></tr>
+<tr><td>Прочитать строку</td><td><code>my $line = &lt;$fh&gt;;</code></td></tr>
+<tr><td>Прочитать все строки</td><td><code>my @lines = &lt;$fh&gt;;</code></td></tr>
+<tr><td>Записать строку</td><td><code>print $fh "text\n";</code></td></tr>
+<tr><td>Дописать в конец</td><td><code>open(my $fh, "&gt;&gt;", $f)</code></td></tr>
+<tr><td>Проверить существование</td><td><code>-e $f</code></td></tr>
+<tr><td>Список файлов</td><td><code>glob("*.txt")</code></td></tr>
+<tr><td>Прочитать каталог</td><td><code>opendir/readdir/closedir</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong>Двухаргументный <code>open</code> опасен.</strong> <code>open($fh, $file)</code> позволяет имени файла начинаться с <code>&gt;</code> или <code>|</code>. Всегда используйте три аргумента.</li>
+<li><strong><code>or die</code>, а не <code>|| die</code>.</strong> <code>open</code> имеет низкий приоритет; <code>open ... || die</code> может сработать не так, как ожидается. <code>or</code> — правильный выбор.</li>
+<li><strong><code>&lt;$fh&gt;</code> в скалярном и списковом контексте.</strong> В скалярном — одна строка, в списковом — все сразу (может съесть память на большом файле).</li>
+<li><strong><code>while (&lt;$fh&gt;)</code> и строка «0».</strong> Строка <code>"0\n"</code> ложна в булевом контексте. Используйте <code>while (defined(my $line = &lt;$fh&gt;))</code>, если это важно.</li>
+<li><strong><code>chomp</code> и <code>$/</code>.</strong> <code>chomp</code> удаляет <code>$/</code> (по умолчанию <code>\n</code>); при <code>local $/ = undef</code> читается весь файл, но <code>chomp</code> бесполезен.</li>
+<li><strong>Кодировка ввода и вывода — разные вещи.</strong> <code>use open</code> задаёт оба; <code>binmode STDOUT</code> — только вывод. Не забывайте про <code>use utf8</code> для исходников.</li>
+<li><strong><code>close</code> может не удаться.</strong> Ошибки записи часто проявляются именно при закрытии (буферизация). Проверяйте.</li>
+<li><strong>Путь и имя файла.</strong> <code>$!</code> — причина ошибки, <code>$0</code> — имя скрипта. Не путайте.</li>
+<li><strong>Символические ссылки.</strong> <code>-f</code> следует по ссылке; <code>-l</code> проверяет саму ссылку.</li>
+<li><strong>Каналы и shell.</strong> Строка команды проходит через shell; списочная форма — нет. Это важно для безопасности.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 9.1. Сумма чисел из файла</h3>
+<p><strong>Условие:</strong> В файле <code>numbers.txt</code> по одному числу в строке. Прочитайте файл и выведите сумму, количество и среднее. Пропускайте пустые строки и нечисловые значения с предупреждением.</p>
+<p><strong>Подсказка:</strong> <code>while (my $line = &lt;$fh&gt;)</code>, <code>chomp</code>, <code>$line =~ /^-?\d+(?:\.\d+)?$/</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+open(my $fh, "&lt;", "numbers.txt") or die "Не могу открыть: $!";
+my ($sum, $n) = (0, 0);
+while (my $line = &lt;$fh&gt;) {
+    chomp $line;
+    next if $line =~ /^\s*$/;
+    if ($line =~ /^-?\d+(?:\.\d+)?$/) {
+        $sum += $line;
+        $n++;
+    } else {
+        warn "Пропущено: '$line'\n";
+    }
+}
+close($fh);
+printf "Сумма: %g, количество: %d, среднее: %g\n",
+    $sum, $n, $n ? $sum / $n : 0;</code></pre>
+<p>Файл: <code>solutions/ch09_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 9.2. Подсчёт слов по файлу</h3>
+<p><strong>Условие:</strong> Прочитайте текстовый файл и выведите 10 самых частых слов (без учёта регистра).</p>
+<p><strong>Подсказка:</strong> <code>lc</code>, <code>/\w+/g</code>, хеш частот, <code>sort { $freq{$b} &lt;=&gt; $freq{$a} }</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my %freq;
+open(my $fh, "&lt;", "text.txt") or die "Не могу открыть: $!";
+while (my $line = &lt;$fh&gt;) {
+    for my $w ($line =~ /(\w+)/g) {
+        $freq{lc $w}++;
+    }
+}
+close($fh);
+
+my @top = (sort { $freq{$b} &lt;=&gt; $freq{$a} } keys %freq)[0 .. 9];
+for my $w (@top) {
+    printf "%-15s %d\n", $w, $freq{$w};
+}</code></pre>
+<p>Файл: <code>solutions/ch09_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 9.3. Журнал посещений</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>log_event($file, $message)</code>, которая дописывает строку с меткой времени в файл. Обработайте ошибку открытия.</p>
+<p><strong>Подсказка:</strong> <code>open(my $fh, "&gt;&gt; :encoding(UTF-8)", $file)</code>, <code>scalar localtime</code>, <code>close</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+use utf8;
+
+sub log_event {
+    my ($file, $message) = @_;
+    open(my $fh, "&gt;&gt; :encoding(UTF-8)", $file)
+        or die "Не могу открыть журнал $file: $!";
+    print $fh scalar(localtime), " $message\n"
+        or die "Ошибка записи в $file: $!";
+    close($fh) or die "Ошибка закрытия $file: $!";
+}
+
+log_event("events.log", "пользователь вошёл");</code></pre>
+<p>Файл: <code>solutions/ch09_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 9.4. Фильтр каталога</h3>
+<p><strong>Условие:</strong> Выведите все файлы текущего каталога с расширением <code>.pl</code>, отсортированные по размеру (по убыванию).</p>
+<p><strong>Подсказка:</strong> <code>glob("*.pl")</code>, <code>-s</code>, <code>sort { -s $b &lt;=&gt; -s $a }</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @files = glob("*.pl");
+my @sorted = sort { (-s $b) &lt;=&gt; (-s $a) } @files;
+for my $f (@sorted) {
+    printf "%8d  %s\n", -s $f, $f;
+}</code></pre>
+<p>Файл: <code>solutions/ch09_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 9.5. Безопасная запись</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>safe_write($path, $text)</code>, которая отказывается писать, если путь содержит <code>..</code>, и пишет через временный файл с последующим <code>rename</code> (атомарная замена).</p>
+<p><strong>Подсказка:</strong> <code>index($path, "..") &gt;= 0</code>, <code>File::Temp</code>, <code>rename</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+use File::Temp qw(tempfile);
+
+sub safe_write {
+    my ($path, $text) = @_;
+    die "Недопустимый путь: $path\n" if $path =~ /\.\./;
+
+    my ($fh, $tmp) = tempfile(DIR =&gt; ".", UNLINK =&gt; 0);
+    print $fh $text or die "Ошибка записи: $!";
+    close($fh)       or die "Ошибка закрытия: $!";
+
+    rename($tmp, $path) or die "Не могу заменить $path: $!";
+}
+
+safe_write("out.txt", "данные\n");</code></pre>
+<p>Файл: <code>solutions/ch09_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Индекс файлов»</h2>
+<p><strong>Задание:</strong> Напишите скрипт <code>index_files.pl</code>, который принимает каталог и рекурсивно обходит его, собирая для каждого обычного файла: путь, размер, время изменения и первые 80 символов (для текстовых файлов). Результат сохраните в <code>index.txt</code> и выведите сводку: сколько файлов, общий размер, самый большой файл.</p>
+<p><strong>Подсказки:</strong> <code>opendir</code>/<code>readdir</code>, пропуск <code>.</code> и <code>..</code>, рекурсия, <code>-f</code>/<code>-d</code>/<code>-s</code>/<code>-T</code>, <code>File::Spec-&gt;catfile</code>, <code>open ... "&gt; :encoding(UTF-8)"</code>. Ограничьте глубину рекурсии и обрабатывайте ошибки доступа.</p>
+<p><strong>Критерии:</strong> обход не зацикливается на символических ссылках, ошибки не роняют программу, отчёт читаем, все дескрипторы закрываются.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Реализуйте <code>tail -n</code>: выведите последние N строк файла, не читая его целиком в память.</li>
+<li>Скопируйте текстовый файл, заменив в нём все табы на 4 пробела, с сохранением кодировки.</li>
+<li>Сравните два файла построчно и выведите номера различающихся строк.</li>
+<li>Создайте временный каталог, запишите в него несколько файлов и удалите его при выходе (в том числе при ошибке).</li>
+<li>Напишите безопасный «grep»: принимает шаблон и список файлов, не интерпретирует имена как команды.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

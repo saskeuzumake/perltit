@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 8. Регулярные выражения</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch08">Глава 8. Регулярные выражения</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Регулярное выражение (regexp) — шаблон для поиска и преобразования текста. В Perl это полноценный язык со своим синтаксисом: литералы, классы символов <code>[...]</code>, квантификаторы <code>* + ? {n,m}</code>, группировка <code>(...)</code>, альтернатива <code>|</code>, якоря <code>^ $ \b</code>. Оператор <code>=~</code> применяет шаблон к строке; без него шаблон применяется к <code>$_</code>.</p>
+<p>Три базовые операции: поиск <code>m/.../</code> (обычно просто <code>/.../</code>), замена <code>s/.../.../</code> и разбиение <code>split</code>. Модификаторы меняют поведение: <code>/i</code> — регистронезависимость, <code>/g</code> — все вхождения, <code>/m</code> — многострочность, <code>/s</code> — точка совпадает с переводом строки, <code>/x</code> — свободный формат с комментариями.</p>
+<p>Главные практические навыки: понимать жадность квантификаторов и откат (backtracking), правильно выбирать между <code>.*</code> и <code>.*?</code>, использовать захваты <code>$1</code> и именованные группы <code>(?&lt;name&gt;...)</code>, экранировать метасимволы через <code>quotemeta</code>/<code>\Q...\E</code> и не забывать о Unicode-режимах.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Простое совпадение</h3>
+<p>Простейший шаблон — слово или строка символов. Шаблон из слова совпадает с любой строкой, содержащей это слово:</p>
+<pre><code>"Hello World" =~ /World/;   # совпадает</code></pre>
+<p><code>"Hello World"</code> — строка, <code>World</code> — шаблон, а <code>//</code> означают «искать совпадение». Оператор <code>=~</code> связывает строку с шаблоном и возвращает истину при совпадении и ложь иначе. Это удобно в условиях:</p>
+<pre><code>if ("Hello World" =~ /World/) {
+    print "Совпадает\n";
+} else {
+    print "Не совпадает\n";
+}
+
+if ("Hello World" !~ /World/) { ... }   # отрицание</code></pre>
+<p>Литерал можно заменить переменной, а если строка — <code>$_</code>, часть <code>$_ =~</code> опускается:</p>
+<pre><code>my $greeting = "World";
+"Hello World" =~ /$greeting/;   # совпадает
+
+$_ = "Hello World";
+if (/World/) { print "Да\n" }</code></pre>
+<p>Разделители можно менять, добавляя <code>m</code>:</p>
+<pre><code>"Hello World" =~ m!World!;    # разделитель '!'
+"Hello World" =~ m{World};     # парные скобки
+"/usr/bin/perl" =~ m"/perl";   # '/' стал обычным символом</code></pre>
+<p>Шаблон должен совпадать <em>точно</em> с частью строки. <code>/world/</code> не совпадёт с <code>"Hello World"</code> из-за регистра; <code>/o W/</code> совпадёт, а <code>/oW/</code> — нет, потому что пробел тоже символ. Если совпадений несколько, Perl выбирает самое раннее место в строке.</p>
+
+<h3>Метасимволы и экранирование</h3>
+<p>Часть символов зарезервирована: <code>{}[]()^$.|*+?-#\</code>. Чтобы искать их буквально, ставьте обратную косую черту:</p>
+<pre><code>"2+2=4" =~ /2+2/;     # НЕ совпадёт: + это квантификатор
+"2+2=4" =~ /2\+2/;    # совпадёт
+"The interval is [0,1)." =~ /\[0,1\)\./;   # совпадёт
+'C:\WIN32' =~ /C:\\WIN/;                    # совпадёт</code></pre>
+<p>Если разделитель — <code>/</code>, его внутри шаблона тоже нужно экранировать; часто проще сменить разделитель: <code>m!#/usr/bin/perl!</code>.</p>
+<p>Управляющие символы записываются escape-последовательностями: <code>\t</code>, <code>\n</code>, <code>\r</code>, <code>\a</code>, <code>\033</code>, <code>\x1B</code>, <code>\x{263A}</code>, <code>\N{...}</code>. Внутри шаблона работают интерполяция переменных и большинство правил двойных кавычек:</p>
+<pre><code>my $foo = 'house';
+'housecat' =~ /$foo/;       # совпадает
+'housecat' =~ /${foo}cat/;  # совпадает</code></pre>
+
+<h3>Классы символов</h3>
+<p>Класс задаёт набор допустимых символов в данной позиции:</p>
+<pre><code>/[bcr]at/;        # bat, cat или rat
+/item[0-9]/;      # item0 … item9
+/[yY][eE][sS]/;   # yes в любом регистре; проще /yes/i
+/[0-9a-fA-F]/;    # шестнадцатеричная цифра
+/[^0-9]/;         # любой символ, кроме цифры
+/[-ab]/;          # '-', 'a' или 'b'</code></pre>
+<p>Внутри класса специальны <code>-]\^$</code>. Дефис задаёт диапазон, но в начале или конце класса — это буквальный дефис. <code>^</code> в первой позиции означает отрицание.</p>
+<p>Сокращения:</p>
+<table class="cookbook-table">
+<tr><th>Запись</th><th>Смысл</th></tr>
+<tr><td><code>\d</code></td><td>цифра (Unicode, не только 0–9)</td></tr>
+<tr><td><code>\D</code></td><td>не цифра</td></tr>
+<tr><td><code>\w</code></td><td>словесный символ: буквы, цифры, <code>_</code></td></tr>
+<tr><td><code>\W</code></td><td>не словесный символ</td></tr>
+<tr><td><code>\s</code></td><td>пробельный символ</td></tr>
+<tr><td><code>\S</code></td><td>не пробельный</td></tr>
+<tr><td><code>\h</code> / <code>\v</code></td><td>горизонтальный / вертикальный пробел</td></tr>
+<tr><td><code>.</code></td><td>любой символ, кроме <code>\n</code> (с <code>/s</code> — любой)</td></tr>
+<tr><td><code>\N</code></td><td>любой, кроме <code>\n</code>, независимо от <code>/s</code></td></tr>
+</table>
+<p>Модификатор <code>/a</code> ограничивает <code>\d</code>, <code>\s</code>, <code>\w</code> только ASCII; <code>/aa</code> дополнительно запрещает нечувствительное к регистру сопоставление ASCII с не-ASCII. Модификатор <code>/u</code> включает правила Unicode, <code>/l</code> — текущую локаль, <code>/d</code> — поведение по умолчанию.</p>
+
+<h3>Альтернатива и группировка</h3>
+<pre><code>/cat|dog/;            # cat или dog
+/(cat|dog)food/;      # catfood или dogfood
+/free|food/;          # не то же, что /(free|food)/ в контексте</code></pre>
+<p>Круглые скобки группируют и одновременно <em>захватывают</em> совпавший текст в <code>$1</code>, <code>$2</code>… Нумерация идёт по позиции открывающей скобки:</p>
+<pre><code>if ($time =~ /(\d\d):(\d\d):(\d\d)/) {
+    my ($h, $m, $s) = ($1, $2, $3);
+}
+
+# в списковом контексте — сразу список:
+my ($h, $m, $s) = ($time =~ /(\d\d):(\d\d):(\d\d)/);</code></pre>
+<p>Вложенные группы:</p>
+<pre><code>/(ab(cd|ef)((gi)|j))/;
+#  1  2      3 4</code></pre>
+<p><code>$1</code> — внешняя группа, <code>$2</code> — <code>cd</code> или <code>ef</code>, <code>$3</code> — <code>gi</code> или <code>j</code>, <code>$4</code> — <code>gi</code> либо <code>undef</code>. <code>$+</code> содержит значение последней сработавшей группы, <code>$^N</code> — последней закрывшейся.</p>
+<p>Если захват не нужен, используйте <code>(?:...)</code>:</p>
+<pre><code>/^(?:https?|ftp):\/\//;   # группа без $1</code></pre>
+
+<h3>Повторения и жадность</h3>
+<table class="cookbook-table">
+<tr><th>Квантификатор</th><th>Смысл</th></tr>
+<tr><td><code>a?</code></td><td>0 или 1 раз</td></tr>
+<tr><td><code>a*</code></td><td>0 или более раз</td></tr>
+<tr><td><code>a+</code></td><td>1 или более раз</td></tr>
+<tr><td><code>a{n,m}</code></td><td>от n до m раз</td></tr>
+<tr><td><code>a{n,}</code></td><td>не менее n раз</td></tr>
+<tr><td><code>a{,m}</code></td><td>не более m раз</td></tr>
+<tr><td><code>a{n}</code></td><td>ровно n раз</td></tr>
+</table>
+<pre><code>/[a-z]+\s+\d*/;        # слово, пробелы, цифры
+/(\w+)\s+\g1/;         # удвоенное слово
+/y(es)?/i;             # y, Y, yes
+/^\d{2,4}$/;           # 2–4 цифры</code></pre>
+<p>Квантификаторы жадные: Perl пытается захватить как можно больше, сохраняя возможность совпадения всего шаблона. Классический пример:</p>
+<pre><code>my $x = "the cat in the hat";
+$x =~ /^(.*)(cat)(.*)$/;
+# $1 = 'the ', $2 = 'cat', $3 = ' in the hat'
+
+$x =~ /^(.*)(at)(.*)$/;
+# $1 = 'the cat in the h', $2 = 'at', $3 = ''</code></pre>
+<p>Во втором случае первый <code>.*</code> забирает максимум, оставляя последнее возможное <code>at</code>. Правила:</p>
+<ol>
+<li>Совпадение ищется в самой ранней позиции строки.</li>
+<li>В альтернативе <code>a|b|c</code> выбирается самая левая ветвь, ведущая к успеху.</li>
+<li>Жадные квантификаторы берут максимум, при котором шаблон ещё совпадает.</li>
+<li>Более левый жадный квантификатор получает приоритет над правым.</li>
+</ol>
+<p>Минимальные (ленивые) версии — <code>*?</code>, <code>+?</code>, <code>??</code>, <code>{n,m}?</code> — берут минимум:</p>
+<pre><code>"&lt;b&gt;bold&lt;/b&gt;" =~ /&lt;(.+?)&gt;(.*?)&lt;\/\1&gt;/;
+# $1 = 'b', $2 = 'bold'</code></pre>
+<p>Притяжательные версии <code>*+</code>, <code>++</code>, <code>?+</code>, <code>{n,m}+</code> (с Perl 5.10) запрещают откат внутрь захваченного:</p>
+<pre><code>"ab" =~ /a*ab/;      # совпадает (a* отдаёт 'a')
+"ab" =~ /(?>a*)ab/;  # НЕ совпадает: атомарная группа не отдаёт 'a'
+"ab" =~ /a*+ab/;     # НЕ совпадает: то же самое</code></pre>
+
+<h3>Якоря и границы</h3>
+<pre><code>^    начало строки (или строки текста с /m)
+$    конец строки (или строки текста с /m), допускает \n перед концом
+\A   абсолютное начало строки
+\z   абсолютный конец
+\Z   конец, допускает \n перед ним
+\b   граница слова
+\B   не граница слова
+\G   позиция, где закончился предыдущий m//g
+\K   исключить всё слева от \K из $&amp;</code></pre>
+<pre><code>/^\s*$/;             # пустая строка
+/\bcat\b/;           # отдельное слово cat, не 'housecat'
+/\A\d+\z/;           # строка целиком из цифр
+$text =~ s/^\s+|\s+$//g;   # обрезать пробелы</code></pre>
+
+<h3>Модификаторы</h3>
+<table class="cookbook-table">
+<tr><th>Модификатор</th><th>Действие</th></tr>
+<tr><td><code>/i</code></td><td>без учёта регистра</td></tr>
+<tr><td><code>/m</code></td><td><code>^</code> и <code>$</code> совпадают на границах строк</td></tr>
+<tr><td><code>/s</code></td><td><code>.</code> совпадает с <code>\n</code></td></tr>
+<tr><td><code>/x</code></td><td>пробелы и комментарии в шаблоне игнорируются</td></tr>
+<tr><td><code>/g</code></td><td>все совпадения (в скалярном контексте — итерация)</td></tr>
+<tr><td><code>/p</code></td><td>заполняет <code>${^PREMATCH}</code>, <code>${^MATCH}</code>, <code>${^POSTMATCH}</code></td></tr>
+<tr><td><code>/a</code>, <code>/aa</code></td><td>ASCII-ограничение классов</td></tr>
+<tr><td><code>/n</code></td><td>не заполнять <code>$1</code>, <code>$2</code>…</td></tr>
+</table>
+<p>Пример свободного формата:</p>
+<pre><code>my $re = qr{
+    (?&lt;year&gt;  \d{4} )
+    -
+    (?&lt;month&gt; \d{2} )
+    -
+    (?&lt;day&gt;   \d{2} )
+}x;</code></pre>
+
+<h3>Замена: <code>s///</code></h3>
+<p><code>s/шаблон/замена/</code> заменяет совпавший фрагмент. В замене доступны <code>$1</code>, <code>$2</code>, именованные группы. Возвращает число замен (или ложь):</p>
+<pre><code>my $x = "Time to feed the cat!";
+$x =~ s/cat/hacker/;         # "Time to feed the hacker!"
+
+my $y = "'quoted words'";
+$y =~ s/^'(.*)'$/$1/;        # "quoted words"
+
+$x = "I batted 4 for 4";
+$x =~ s/4/four/g;            # все вхождения</code></pre>
+<p>Неразрушающий вариант <code>/r</code> возвращает результат, не меняя исходную строку:</p>
+<pre><code>my $x = "I like dogs.";
+my $y = $x =~ s/dogs/cats/r;
+print "$x $y\n";   # I like dogs. I like cats.</code></pre>
+<p><code>/e</code> вычисляет замену как Perl-выражение:</p>
+<pre><code>my $x = "the cat in the hat";
+$x =~ s/(\w+)/reverse $1/ge;   # "eht tac ni eht tah"
+
+my $p = "A 39% hit rate";
+$p =~ s!(\d+)%!$1/100!e;       # "A 0.39 hit rate"</code></pre>
+<p>Двойное <code>/ee</code> вычисляет результат выражения ещё раз. Будьте осторожны: <code>/e</code> выполняет произвольный код, поэтому не применяйте его к недоверенному вводу.</p>
+
+<h3>Поиск всех совпадений и <code>split</code></h3>
+<p>В списковом контексте <code>m//g</code> возвращает все совпадения (или все захваты):</p>
+<pre><code>my @words = ("one two three" =~ /(\w+)/g);
+my $count = () = "a1 b2 c3" =~ /\d/g;   # 3</code></pre>
+<p><code>split /шаблон/, $string</code> делит строку:</p>
+<pre><code>my $x = "Calvin and Hobbes";
+my @w = split /\s+/, $x;         # Calvin, and, Hobbes
+
+my $nums = "1.618,2.718,   3.142";
+my @c = split /,\s*/, $nums;     # 1.618, 2.718, 3.142
+
+my @chars = split //, "abc";     # a, b, c
+
+my $path = "/usr/bin";
+my @parts = split m!(/)!, $path;
+# '', '/', 'usr', '/', 'bin'</code></pre>
+<p>Если в шаблоне есть группы, их содержимое попадает в результат. Ограничение количества частей задаётся третьим аргументом: <code>split /,/, $line, 2</code>.</p>
+
+<h3>Именованные группы и <code>%+</code></h3>
+<pre><code>my $date = "2024-03-15";
+if ($date =~ /(?&lt;y&gt;\d{4})-(?&lt;m&gt;\d{2})-(?&lt;d&gt;\d{2})/) {
+    print "Год: $+{y}, месяц: $+{m}, день: $+{d}\n";
+}</code></pre>
+<p>Именованная группа доступна как <code>$+{name}</code> (и через <code>%+</code>), а обратная ссылка — <code>\g{name}</code> или <code>\k&lt;name&gt;</code>. Относительные обратные ссылки <code>\g{-1}</code>, <code>\g{-2}</code> удобны, когда шаблон вставляется в другой и нумерация сдвигается.</p>
+
+<h3>Опережающие и ретроспективные проверки</h3>
+<p>Lookahead/lookbehind — утверждения нулевой ширины: они проверяют окружение, но не «съедают» символы.</p>
+<pre><code>$x = "I catch the housecat 'Tom-cat' with catnip";
+
+$x =~ /cat(?=\s)/;              # cat перед пробелом
+$x =~ /(?&lt;=\s)cat\w+/g;         # catch, catnip
+$x =~ /cat(?!\s)/;              # cat не перед пробелом
+$x =~ /(?&lt;!\s)cat/;             # cat не после пробела</code></pre>
+<p>Lookbehind до Perl 5.30 требует фиксированной ширины: <code>(?&lt;=(ab|bc))</code> допустимо, <code>(?&lt;=(ab)*)</code> — нет. Lookahead может содержать произвольный шаблон.</p>
+<p>Атомарные группы <code>(?&gt;...)</code> и притяжательные квантификаторы полезны для защиты от катастрофического отката:</p>
+<pre><code>my $re = qr/^(?&gt;a+)+b$/;   # не даст экспоненциального отката</code></pre>
+
+<h3>Сборка шаблонов и <code>qr//</code></h3>
+<pre><code>my $word = qr/\b\w+\b/;
+my $number = qr/\d+/;
+my $kv = qr/($word)\s*=\s*($number)/;
+
+while (&lt;DATA&gt;) {
+    print "key=$1 value=$2\n" if /$kv/;
+}</code></pre>
+<p><code>qr//</code> компилирует шаблон один раз и позволяет встраивать его в другие. При интерполяции переменной с шаблоном её содержимое не переинтерполируется повторно, если использовать <code>qr//</code>; это безопаснее, чем строка.</p>
+<p>Для экранирования пользовательского текста перед вставкой в шаблон используйте <code>quotemeta($s)</code> или <code>\Q$s\E</code>:</p>
+<pre><code>my $needle = "a.b*c";
+my $quoted = quotemeta($needle);
+print "yes" if $text =~ /$quoted/;</code></pre>
+
+<h3>Типичные ошибки</h3>
+<ul>
+<li><strong>Забыть экранировать метасимвол.</strong> Точка совпадает с любым символом; для буквальной точки — <code>\.</code>.</li>
+<li><strong>Жадность.</strong> <code>&lt;.*&gt;</code> на строке с несколькими тегами захватит слишком много; используйте <code>&lt;.*?&gt;</code> или более точный класс.</li>
+<li><strong><code>^</code> и <code>$</code> без <code>/m</code>.</strong> Они привязаны к строке целиком, а не к каждой строке текста.</li>
+<li><strong><code>$</code> допускает <code>\n</code> перед концом.</strong> Для строгой проверки используйте <code>\z</code>.</li>
+<li><strong>Класс vs альтернатива.</strong> <code>[abc]</code> — один символ из трёх; <code>(a|b|c)</code> — альтернативы.</li>
+<li><strong>Отрицание класса.</strong> <code>[^\d\w]</code> — не то же, что <code>[\D\W]</code>; работает закон де Моргана.</li>
+<li><strong><code>$1</code> вне удачного совпадения.</strong> После неудачного матча значения захватов не обновляются; проверяйте результат.</li>
+<li><strong><code>/e</code> и недоверенный ввод.</strong> Выполняет код. Никогда не подставляйте в <code>/e</code> данные пользователя.</li>
+<li><strong>Unicode.</strong> Без <code>use utf8</code> и правильного слоя ввода-вывода <code>\w</code> может вести себя не так, как ожидается.</li>
+</ul>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Валидация форматов</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my @emails = ("user@example.com", "bad@@example", "a.b+c@sub.domain.org");
+for my $e (@emails) {
+    if ($e =~ /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\z/) {
+        print "OK:   $e\n";
+    } else {
+        print "FAIL: $e\n";
+    }
+}
+
+my @dates = ("2024-03-15", "2024-3-5", "15.03.2024");
+for my $d (@dates) {
+    print "$d -> ", ($d =~ /^(\d{4})-(\d{2})-(\d{2})\z/ ? "ISO" : "not ISO"), "\n";
+}</code></pre>
+
+<h3>Пример 2. Извлечение пар «ключ = значение»</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $text = &lt;&lt;'CONF';
+host = localhost
+port = 8080
+debug = yes
+CONF
+
+my %cfg;
+while ($text =~ /^\s*(\w+)\s*=\s*(.+?)\s*$/mg) {
+    $cfg{$1} = $2;
+}
+
+for my $k (sort keys %cfg) {
+    print "$k => $cfg{$k}\n";
+}</code></pre>
+
+<h3>Пример 3. Нормализация текста</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my $s = "  Это   текст,с   лишними пробелами  ";
+$s =~ s/^\s+|\s+$//g;          # обрезать края
+$s =~ s/\s+/ /g;               # схлопнуть пробелы
+$s =~ s/\s*,\s*/, /g;          # пробел после запятой
+print "[$s]\n";
+
+my $n = 0;
+$s =~ s/(\w+)/\u$1/g;          # каждое слово с заглавной
+print "$s\n";</code></pre>
+
+<h3>Пример 4. Разбор строки с <code>split</code> и именованными группами</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $line = '2024-03-15 GET /index.html 200 1532';
+if ($line =~ /^(?&lt;date&gt;\S+)\s+(?&lt;method&gt;\w+)\s+(?&lt;path&gt;\S+)\s+(?&lt;code&gt;\d{3})\s+(?&lt;size&gt;\d+)$/) {
+    printf "%s %s %s -> %s (%d bytes)\n",
+        $+{date}, $+{method}, $+{path}, $+{code}, $+{size};
+}
+
+my @fields = split /\s+/, $line;
+print "Полей: ", scalar @fields, "\n";
+print "Код: $fields[3]\n";</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Проверить, есть ли подстрока</td><td><code>if ($s =~ /text/)</code></td></tr>
+<tr><td>Найти все числа</td><td><code>my @n = $s =~ /\d+/g;</code></td></tr>
+<tr><td>Заменить все вхождения</td><td><code>$s =~ s/foo/bar/g;</code></td></tr>
+<tr><td>Заменить без изменения строки</td><td><code>my $new = $s =~ s/foo/bar/gr;</code></td></tr>
+<tr><td>Извлечь группы</td><td><code>my ($a,$b) = $s =~ /(\w+)=(\w+)/;</code></td></tr>
+<tr><td>Именованные группы</td><td><code>(?&lt;name&gt;...)</code>, затем <code>$+{name}</code></td></tr>
+<tr><td>Разбить строку</td><td><code>split /\s+/, $s</code></td></tr>
+<tr><td>Собрать обратно</td><td><code>join ",", @parts</code></td></tr>
+<tr><td>Экранировать литерал</td><td><code>quotemeta($s)</code> или <code>\Q$s\E</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong><code>=~</code> не меняет строку.</strong> Меняет только <code>s///</code> и <code>tr///</code>; <code>m//</code> лишь проверяет.</li>
+<li><strong>Скалярный и списковый контекст.</strong> <code>my $ok = $s =~ /(a)(b)/;</code> даёт 1/0, а <code>my @g = $s =~ /(a)(b)/;</code> — список захватов.</li>
+<li><strong><code>/g</code> в скалярном контексте</strong> — итератор: каждый вызов продолжает с <code>pos()</code>. В списковом — сразу все совпадения.</li>
+<li><strong>Пустой шаблон <code>//</code></strong> повторяет последний успешный шаблон. Легко получить неожиданное поведение.</li>
+<li><strong><code>$&amp;</code>, <code>$`</code>, <code>$'</code></strong> в Perl ≤ 5.18 замедляли все регулярные выражения в программе. Используйте <code>@-</code>/<code>@+</code> или <code>/p</code> с <code>${^MATCH}</code>.</li>
+<li><strong>Захваты и альтернатива.</strong> В <code>(a)|(b)</code> при совпадении <code>a</code> группа <code>$2</code> останется <code>undef</code>.</li>
+<li><strong>Жадность и <code>/x</code>.</strong> В режиме <code>/x</code> пробелы в шаблоне игнорируются; для буквального пробела пишите <code>\ </code> или <code>[ ]</code>.</li>
+<li><strong><code>\b</code> внутри класса</strong> — это backspace, а не граница слова.</li>
+<li><strong>Кодировка.</strong> Строки в байтах и в Unicode ведут себя по-разному; задавайте <code>use utf8</code> и <code>:encoding(UTF-8)</code> для ввода-вывода.</li>
+<li><strong>ReDoS.</strong> Шаблоны вида <code>(a+)+$</code> на длинном вводе могут работать экспоненциально долго. Ограничивайте ввод и упрощайте шаблоны.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 8.1. Подсчёт слов</h3>
+<p><strong>Условие:</strong> Дан текст. Посчитайте количество слов (последовательностей букв) и выведите три самых длинных слова.</p>
+<p><strong>Подсказка:</strong> <code>my @w = $text =~ /\w+/g;</code>, сортировка по <code>length</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my $text = "Perl is a powerful and practical language";
+my @words = $text =~ /\w+/g;
+print "Слов: ", scalar @words, "\n";
+
+my @longest = sort { length($b) &lt;=&gt; length($a) } @words;
+print join(", ", @longest[0 .. 2]), "\n";</code></pre>
+<p>Файл: <code>solutions/ch08_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 8.2. Проверка телефона</h3>
+<p><strong>Условие:</strong> Проверьте, что строка — российский номер в формате <code>+7-XXX-XXX-XX-XX</code> или <code>8XXXXXXXXXX</code>.</p>
+<p><strong>Подсказка:</strong> Альтернатива двух шаблонов, якоря <code>\A...\z</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @phones = ("+7-900-123-45-67", "89001234567", "+7-900-1234567");
+for my $p (@phones) {
+    my $ok = $p =~ /\A(?:\+7-\d{3}-\d{3}-\d{2}-\d{2}|8\d{10})\z/;
+    print "$p: ", ($ok ? "OK" : "BAD"), "\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch08_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 8.3. Удаление HTML-тегов</h3>
+<p><strong>Условие:</strong> Удалите из строки все HTML-теги, оставив текст. Проверьте на строке с вложенными тегами.</p>
+<p><strong>Подсказка:</strong> <code>s/&lt;[^&gt;]*&gt;//g</code>; обсудите, почему <code>&lt;.*?&gt;</code> тоже работает, но медленнее.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my $html = "&lt;p&gt;Привет, &lt;b&gt;мир&lt;/b&gt;!&lt;/p&gt;";
+my $text = $html;
+$text =~ s/&lt;[^&gt;]*&gt;//g;
+print "$text\n";   # Привет, мир!</code></pre>
+<p>Файл: <code>solutions/ch08_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 8.4. Форматирование даты</h3>
+<p><strong>Условие:</strong> Преобразуйте даты вида <code>2024-03-15</code> в <code>15.03.2024</code>. Если формат не совпадает, оставьте строку без изменений.</p>
+<p><strong>Подсказка:</strong> <code>s/^(\d{4})-(\d{2})-(\d{2})$/$3.$2.$1/</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my @dates = ("2024-03-15", "not a date", "1999-12-31");
+for my $d (@dates) {
+    (my $out = $d) =~ s/^(\d{4})-(\d{2})-(\d{2})$/$3.$2.$1/;
+    print "$d -> $out\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch08_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 8.5. Дубликаты слов</h3>
+<p><strong>Условие:</strong> Найдите в тексте повторяющиеся подряд слова («the the») и замените их одним словом.</p>
+<p><strong>Подсказка:</strong> <code>s/\b(\w+)\s+\1\b/$1/gi</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my $s = "This is is a test test of the the regex";
+$s =~ s/\b(\w+)\s+\g1\b/$1/gi;
+print "$s\n";   # This is a test of the regex</code></pre>
+<p>Файл: <code>solutions/ch08_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Парсер логов»</h2>
+<p><strong>Задание:</strong> Напишите скрипт, который читает строки лога вида</p>
+<pre><code>2024-03-15 12:01:33 INFO  user=alice action=login ip=10.0.0.5
+2024-03-15 12:02:10 ERROR user=bob action=upload code=500</code></pre>
+<p>и:</p>
+<ul>
+<li>проверяет формат каждой строки (дата, время, уровень, пары ключ=значение);</li>
+<li>складывает записи в массив хешей;</li>
+<li>считает количество записей по уровням и по пользователям;</li>
+<li>выводит все ERROR-записи с временем и пользователем;</li>
+<li>строки неверного формата складывает в отдельный список и печатает в конце.</li>
+</ul>
+<p><strong>Подсказки:</strong> <code>while ($line =~ /(\w+)=(\S+)/g)</code> для пар, <code>%count</code>, <code>grep</code>, именованные группы для основной части строки. Не забывайте <code>chomp</code> и проверку <code>defined</code>.</p>
+<p><strong>Критерии:</strong> парсер не падает на мусоре, отчёт корректен, используются <code>use strict; use warnings;</code>.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Напишите шаблон для проверки пароля: минимум 8 символов, хотя бы одна буква и одна цифра.</li>
+<li>Извлеките из текста все URL и оставьте только уникальные.</li>
+<li>Переведите «camelCase» в «snake_case» одним <code>s///</code> с <code>/e</code>.</li>
+<li>Найдите все пары «ключ: значение» и постройте хеш, учитывая повторяющиеся ключи (последнее значение побеждает).</li>
+<li>Реализуйте простой шаблонизатор: замените <code>{{name}}</code> значениями из хеша.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

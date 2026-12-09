@@ -1,0 +1,65 @@
+@import url("style.css");
+
+:root {
+    --page: #101722;
+    --surface: #172231;
+    --surface-soft: #202e40;
+    --ink: #d9e3ef;
+    --muted: #9aabc0;
+    --heading: #b9d9f2;
+    --accent: #83c7ed;
+    --accent-soft: #19354a;
+    --border: #304257;
+    --code-bg: #111b29;
+    --code-border: #354b63;
+    --code-ink: #dbe8f5;
+    --note-bg: #3b321c;
+    --note-border: #d7a841;
+    --task-bg: #1d3040;
+    --shadow: 0 10px 30px rgba(0, 0, 0, .2);
+}
+
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1, h2, h3 { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { color: #d5ecff; }
+h2 { color: var(--heading); border-bottom-color: #30475d; }
+h3 { color: #c3e3fa; }
+a { color: var(--accent); }
+
+:not(pre) > code {
+    color: #c9e8ff;
+    background: #20384d;
+    border-color: #34536d;
+}
+
+pre {
+    border-left-color: #5ba9d4;
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, .03);
+}
+
+.summary { border-color: #315671; }
+.project { background: #1d382d; border-color: #35634c; }
+.task-block { border-color: #38536b; }
+.cookbook-table { background: var(--surface); border-color: var(--border); }
+.cookbook-table th { color: #d0e8fa; }
+#toc, #content { background: var(--surface); }
+
+@media print {
+    body { color: #111; background: #fff; }
+    :root {
+        --page: #fff;
+        --surface: #fff;
+        --surface-soft: #f1f5f9;
+        --ink: #111;
+        --heading: #173b67;
+        --accent: #2f6f9f;
+        --accent-soft: #e7f1f8;
+        --border: #dbe4ee;
+        --code-bg: #f8fafc;
+        --code-border: #d8e2ec;
+        --code-ink: #26384d;
+        --note-bg: #fff8e7;
+        --note-border: #d99a24;
+        --task-bg: #f2f7fb;
+    }
+}

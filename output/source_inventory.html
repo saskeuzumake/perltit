@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Карта исходных POD-файлов</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+<h1>Карта исходных POD-файлов</h1>
+<p>Единственным источником этой книги служат файлы из <code>perl-docs/pod/</code>. Учебные главы используют основные вводные и практические документы; остальные документы относятся к справочным приложениям, истории версий, внутреннему устройству, платформам, лицензиям и обслуживанию самого Perl.</p>
+<h2>Учебное ядро</h2>
+<table class="cookbook-table"><tr><th>Глава</th><th>Исходные POD</th><th>Темы</th></tr>
+<tr><td>1</td><td><code>perlintro.pod</code></td><td>первые программы и базовая модель Perl</td></tr>
+<tr><td>2</td><td><code>perlsyn.pod</code></td><td>синтаксис, условия, циклы, блоки</td></tr>
+<tr><td>3</td><td><code>perldata.pod</code></td><td>скаляры, массивы, хеши, контекст</td></tr>
+<tr><td>4</td><td><code>perlop.pod</code>, <code>perlnumber.pod</code></td><td>операторы и преобразования</td></tr>
+<tr><td>5</td><td><code>perlsub.pod</code></td><td>подпрограммы, аргументы, замыкания</td></tr>
+<tr><td>6</td><td><code>perlref.pod</code>, <code>perlreftut.pod</code></td><td>ссылки и разыменование</td></tr>
+<tr><td>7</td><td><code>perldsc.pod</code>, <code>perllol.pod</code></td><td>вложенные структуры</td></tr>
+<tr><td>8</td><td><code>perlre.pod</code>, <code>perlrequick.pod</code>, <code>perlretut.pod</code>, <code>perlreref.pod</code></td><td>регулярные выражения</td></tr>
+<tr><td>9</td><td><code>perlopentut.pod</code>, разделы <code>perlfunc.pod</code></td><td>файлы, каталоги, потоки</td></tr>
+<tr><td>10</td><td><code>perlvar.pod</code></td><td>специальные переменные</td></tr>
+<tr><td>11</td><td><code>perlmod.pod</code>, <code>perlnewmod.pod</code></td><td>пакеты и модули</td></tr>
+<tr><td>12</td><td><code>perlobj.pod</code>, <code>perlootut.pod</code></td><td>объекты и ООП</td></tr>
+<tr><td>13</td><td><code>perlstyle.pod</code>, <code>perltrap.pod</code></td><td>стиль и ловушки</td></tr>
+<tr><td>14</td><td><code>perlsec.pod</code>, <code>perldebtut.pod</code></td><td>безопасность и отладка</td></tr>
+<tr><td>15</td><td><code>perlunitut.pod</code>, <code>perluniintro.pod</code></td><td>Unicode, кодировки и I/O</td></tr>
+</table>
+<h2>Справочные группы</h2>
+<ul>
+<li><strong>Unicode:</strong> <code>perlunicode.pod</code>, <code>perlunifaq.pod</code>, <code>perlunicook.pod</code>, <code>perllocale.pod</code>.</li>
+<li><strong>Модули и прагмы:</strong> <code>perlmodstyle.pod</code>, <code>perlmodinstall.pod</code>, <code>perlpragma.pod</code>, <code>perllexwarn.pod</code>.</li>
+<li><strong>Регулярные выражения и внутреннее устройство:</strong> <code>perlreapi.pod</code>, <code>perlreguts.pod</code>, <code>perlrebackslash.pod</code>, <code>perlrecharclass.pod</code>.</li>
+<li><strong>Объектные и экспериментальные возможности:</strong> <code>perlclass.pod</code>, <code>perlclassguts.pod</code>, <code>perlboot.pod</code>, <code>perltoot.pod</code>, <code>perltooc.pod</code>, <code>perlbot.pod</code>, <code>perlexperiment.pod</code>.</li>
+<li><strong>Платформы и переносимость:</strong> <code>perlport.pod</code>, <code>perlvms.pod</code>, <code>perlebcdic.pod</code>, <code>perlfork.pod</code>, <code>perlipc.pod</code>.</li>
+<li><strong>Отладка, производительность и интерпретатор:</strong> <code>perldebug.pod</code>, <code>perldiag.pod</code>, <code>perldebguts.pod</code>, <code>perlperf.pod</code>, <code>perlinterp.pod</code>, <code>perlguts.pod</code>, <code>perlsource.pod</code>, <code>perlhack.pod</code>, <code>perlhacktips.pod</code>, <code>perlhacktut.pod</code>.</li>
+<li><strong>Документирование и лицензии:</strong> <code>perlpod.pod</code>, <code>perlpodspec.pod</code>, <code>perlpodstyle.pod</code>, <code>perldocstyle.pod</code>, <code>perlgpl.pod</code>, <code>perlartistic.pod</code>, <code>perlpolicy.pod</code>, <code>perlsecpolicy.pod</code>.</li>
+<li><strong>История и изменения версий:</strong> все локальные документы вида <code>perl*delta.pod</code>, а также <code>perlhist.pod</code>, <code>perltodo.pod</code>. Перевод и навигация находятся в <a href="history.html">разделе истории изменений</a>.</li>
+<li><strong>Служебные и API-документы:</strong> <code>perlfunc.pod</code>, <code>perlrun.pod</code>, <code>perlcall.pod</code>, <code>perlembed.pod</code>, <code>perlclib.pod</code>, <code>perlapio.pod</code>, <code>perliol.pod</code>, <code>perldtrace.pod</code>, <code>perlmroapi.pod</code>, <code>perlutil.pod</code>, <code>perlcommunity.pod</code>, <code>perlbook.pod</code>.</li>
+</ul>
+<p>Исторические, платформенные и внутренние POD-файлы сохранены в этой карте как справочный охват. Их подробный перевод не смешивается с учебной последовательностью, чтобы не перегружать основное обучение материалом, рассчитанным на разработчиков самого интерпретатора.</p>
+</body>
+</html>

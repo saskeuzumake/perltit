@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 1. Введение в Perl</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch01">Глава 1. Введение в Perl</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Perl — универсальный язык программирования, изначально созданный для обработки текста, а сегодня применяемый для системного администрирования, веб-разработки, сетевого программирования и многого другого. Язык ценит практичность (простоту, эффективность, полноту) выше «красоты», поддерживает процедурный и объектно-ориентированный стили, а также обладает мощнейшей встроенной поддержкой обработки текста и огромной коллекцией сторонних модулей (CPAN).</p>
+<p>В Perl три основных типа переменных: <strong>скаляры</strong> (<code>$</code>), <strong>массивы</strong> (<code>@</code>) и <strong>хеши</strong> (<code>%</code>). Тип переменной определяется её сигналом (sigil). Управляющие конструкции (<code>if</code>, <code>while</code>, <code>for</code>/<code>foreach</code>), встроенные функции, файловый ввод-вывод и регулярные выражения делают Perl компактным и выразительным инструментом.</p>
+<p>Главное правило современного Perl: начинайте каждый скрипт с <code>use strict; use warnings;</code> (или <code>use v5.36;</code> и выше). Это превращает многие тихие ошибки в явные сообщения и защищает код от опечаток и необъявленных переменных.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Что такое Perl?</h3>
+<p>Perl — универсальный язык программирования, изначально разработанный для манипуляции текстом, а ныне используемый для широкого круга задач, включая системное администрирование, веб-разработку, сетевое программирование, разработку графических интерфейсов и многое другое.</p>
+<p>Язык задуман как <em>практичный</em> (простой в использовании, эффективный, полный), а не «красивый» (крошечный, элегантный, минималистичный). Его главные черты: простота использования, поддержка как процедурного, так и объектно-ориентированного (ООП) программирования, мощная встроенная поддержка обработки текста и одна из самых впечатляющих в мире коллекций сторонних модулей.</p>
+
+<h3>Запуск программ на Perl</h3>
+<p>Чтобы запустить программу из командной строки Unix:</p>
+<pre><code>perl progname.pl</code></pre>
+<p>Либо поместите в первую строку скрипта:</p>
+<pre><code>#!/usr/bin/env perl</code></pre>
+<p>…и запускайте скрипт как <code>/path/to/script.pl</code>. Конечно, сначала его нужно сделать исполняемым: <code>chmod 755 script.pl</code> (в Unix). Эта стартовая строка предполагает наличие программы <code>env</code>; можно также указать прямой путь к интерпретатору: <code>#!/usr/bin/perl</code>. Подробнее, в том числе для Windows, см. <code>perlrun</code>.</p>
+
+<h3>Страховочная сетка</h3>
+<p>Perl по умолчанию очень снисходителен. Чтобы сделать код надёжнее, рекомендуется начинать каждую программу и модуль с оператора <code>use VERSION;</code>. Он требует указанную версию Perl или выше. <code>use v5.36</code> или выше рекомендуется, чтобы автоматически включить <code>strict</code> и <code>warnings</code> и сделать доступными современные возможности.</p>
+<pre><code>use v5.36;    # но более новая версия даёт больше возможностей</code></pre>
+<p>При использовании версии между <code>v5.12</code> и <code>v5.34</code> обязательно отдельно добавляйте <code>use warnings;</code>. Более старые версии не включают ни <code>strict</code>, ни <code>warnings</code>, поэтому стандартная заготовка:</p>
+<pre><code>use strict;
+use warnings;</code></pre>
+<p><code>strict</code> и <code>warnings</code> просят Perl ловить различные распространённые проблемы. Они проверяют разные вещи, поэтому нужны обе. Проблема, пойманная <code>strict</code>, немедленно останавливает код, а <code>warnings</code> лишь выдаёт предупреждение и позволяет коду выполняться.</p>
+
+<h3>Базовый обзор синтаксиса</h3>
+<p>Скрипт Perl состоит из одного или нескольких операторов, записанных прямолинейно. Функция <code>main()</code> не нужна. Операторы заканчиваются точкой с запятой:</p>
+<pre><code>print "Hello, world";</code></pre>
+<p>Комментарии начинаются с решётки и идут до конца строки:</p>
+<pre><code># Это комментарий</code></pre>
+<p>Пробельные символы не важны — кроме как внутри строк в кавычках. Двойные и одинарные кавычки задают литеральные строки, но только двойные «интерполируют» переменные и спецсимволы вроде <code>\n</code>:</p>
+<pre><code>print "Hello, $name\n";     # работает
+print 'Hello, $name\n';     # печатает $name\n буквально</code></pre>
+<p>Числа в кавычках не нужны: <code>print 42;</code>. Скобки у аргументов функций можно ставить или опускать по вкусу; они нужны лишь иногда для уточнения приоритета.</p>
+
+<h3>Типы переменных Perl</h3>
+<p>Знак <code>$</code> называется «сигилом» и указывает, что <code>name</code> — переменная. В Perl три основных типа: скаляры, массивы, хеши.</p>
+
+<h4>Скаляры</h4>
+<p>Скаляр представляет одно значение:</p>
+<pre><code>my $animal = "camel";
+my $answer = 42;</code></pre>
+<p>Скалярные значения могут быть строками, целыми или числами с плавающей точкой; Perl автоматически преобразует их по необходимости. При первом использовании их нужно объявить через <code>my</code> (это одно из требований <code>use strict;</code>).</p>
+<pre><code>print $animal;
+print "The animal is $animal\n";
+print "The square of $answer is ", $answer * $answer, "\n";</code></pre>
+<p>Если переменной не присвоено значение, её значение — специальный скаляр <code>undef</code>, проверяемый через <code>defined</code>. При попытке напечатать его под <code>use warnings;</code> вы получите предупреждение:</p>
+<pre><code>my $thing;      # изначально undef
+$thing = undef; # делает undef
+undef $thing;   # тоже делает undef
+print $thing;   # Use of uninitialized value...</code></pre>
+<p>Perl определяет множество специальных скаляров с короткими именами (часто знаки препинания или цифры). Пока достаточно знать <code>$_</code> — «переменную по умолчанию», используемую как аргумент по умолчанию многими функциями и неявно задаваемую некоторыми циклами. <code>print;</code> печатает содержимое <code>$_</code>.</p>
+
+<h4>Массивы</h4>
+<p>Массив представляет список значений. Сигил <code>@</code>:</p>
+<pre><code>my @animals = ("camel", "llama", "owl");
+my @numbers = (23, 42, 69);
+my @mixed   = ("camel", 42, 1.23);</code></pre>
+<p>Массивы индексируются с нуля. Доступ к отдельным элементам:</p>
+<pre><code>print $animals[0];   # "camel"
+print $animals[1];   # "llama"</code></pre>
+<p>В Perl скаляры всегда обозначаются через <code>$</code>. Поэтому пишут <code>$animals[0]</code>, а квадратные скобки <code>[...]</code> указывают, что значение берётся из массива. Это частый источник путаницы у новичков: для одного значения нужен <code>$</code>, даже если оно — часть агрегата.</p>
+<p>Специальная переменная <code>$#array</code> — индекс последнего элемента:</p>
+<pre><code>print $mixed[$#mixed];   # последний элемент, 1.23</code></pre>
+<p>Не используйте <code>$#array + 1</code> для подсчёта элементов: <code>@array</code> в скалярном контексте даёт число элементов:</p>
+<pre><code>if (@animals &lt; 5) { ... }</code></pre>
+<p>Чтобы получить несколько значений — «срез массива» (array slice), используется <code>@</code>:</p>
+<pre><code>@animals[0,1];             # ("camel", "llama")
+@animals[0..2];            # ("camel", "llama", "owl")
+@animals[1..$#animals];    # все, кроме первого</code></pre>
+<p>Полезные операции со списками: <code>my @sorted = sort @animals;</code>, <code>my @backwards = reverse @numbers;</code>. Есть специальные массивы: <code>@ARGV</code> (аргументы командной строки) и <code>@_</code> (аргументы подпрограммы).</p>
+
+<h4>Хеши</h4>
+<p>Хеш — набор пар ключ/значение. Сигил <code>%</code>:</p>
+<pre><code>my %fruit_color = ("apple", "red", "banana", "yellow");</code></pre>
+<p>Для наглядности используют <code>=&gt;</code>:</p>
+<pre><code>my %fruit_color = (
+    apple  =&gt; "red",
+    banana =&gt; "yellow",
+    lime   =&gt; "green",
+);</code></pre>
+<p>Доступ к элементу — через <code>$</code> и фигурные скобки:</p>
+<pre><code>$fruit_color{"apple"};   # "red"</code></pre>
+<p>Срез хеша использует <code>@</code>:</p>
+<pre><code>my @non_red = @fruit_color{"banana", "lime"};
+print $non_red[0], "\n";    # yellow
+print $non_red[1], "\n";    # green</code></pre>
+<p>Списки ключей и значений: <code>keys()</code> и <code>values()</code>:</p>
+<pre><code>my @fruits = keys %fruit_color;
+my @colors = values %fruit_color;</code></pre>
+<p>У хешей нет внутреннего порядка, но ключи можно отсортировать и перебрать. Самый известный специальный хеш — <code>%ENV</code> (переменные окружения).</p>
+<p>Заметьте: <code>$name</code>, <code>@name</code> и <code>%name</code> — три разные переменные. Квадратные и фигурные скобки подсказывают интерпретатору, какая из них имеется в виду.</p>
+
+<h4>Сложные структуры и ссылки</h4>
+<p>Более сложные типы строятся через <em>ссылки</em> (references) — скалярные значения, которые могут ссылаться на любой другой тип данных Perl. Так можно вкладывать списки и хеши друг в друга:</p>
+<pre><code>my $variables = {
+    scalar =&gt;  {
+                 description =&gt; "single item",
+                 sigil =&gt; '$',
+                },
+    array  =&gt;  {
+                 description =&gt; "ordered list of items",
+                 sigil =&gt; '@',
+                },
+    hash   =&gt;  {
+                 description =&gt; "key/value pairs",
+                 sigil =&gt; '%',
+                },
+};
+
+print "Scalars begin with a $variables-&gt;{'scalar'}-&gt;{'sigil'}\n";</code></pre>
+
+<h3>Область видимости переменных</h3>
+<p>Во всех примерах использовался синтаксис <code>my $var = "value";</code>. Ключевое слово <code>my</code> не обязательно — можно писать <code>$var = "value";</code>, — но тогда создаются глобальные переменные на всю программу, что плохая практика. <code>my</code> создаёт лексически ограниченные переменные: они видны в блоке (в фигурных скобках), где определены.</p>
+<pre><code>my $x = "foo";
+my $some_condition = 1;
+if ($some_condition) {
+    my $y = "bar";
+    print $x;           # "foo"
+    print $y;           # "bar"
+}
+print $x;               # "foo"
+print $y;               # ничего; $y вне области видимости</code></pre>
+<p>Использование <code>my</code> вместе с <code>use strict;</code> ловит распространённые ошибки. В примере выше финальный <code>print $y</code> стал бы ошибкой компиляции. <code>strict</code> настоятельно рекомендуется.</p>
+
+<h3>Условные и циклические конструкции</h3>
+<p>Условием может быть любое выражение Perl. Основные конструкции:</p>
+<pre><code>if ( condition ) {
+    ...
+} elsif ( other condition ) {
+    ...
+} else {
+    ...
+}
+
+unless ( condition ) {   # читаемая версия if (!condition)
+    ...
+}
+
+while ( condition ) {
+    ...
+}
+
+until ( condition ) {    # читаемая версия while (!condition)
+    ...
+}
+
+for (my $i = 0; $i &lt;= $max; $i++) {   # как в C
+    ...
+}
+
+foreach my $elem (@array) {
+    print "This element is $elem\n";
+}
+
+foreach (keys %hash) {
+    print "The value of $_ is $hash{$_}\n";
+}</code></pre>
+<p>Фигурные скобки обязательны, даже для одной строки. Но есть «пост-условная» форма, более похожая на английский:</p>
+<pre><code>print "Yow!" if $zippy;
+print "We have no bananas" unless $bananas;
+print "LA LA LA\n" while 1;   # бесконечный цикл</code></pre>
+<p>Частые проверки: <code>defined</code> для значений и <code>exists</code> для ключей хеша (это разные проверки: ключ может существовать со значением <code>undef</code>):</p>
+<pre><code>print "No value set" unless defined $setting;
+print "The answer is $answers{best}" if exists $answers{best};</code></pre>
+<p>Ключевое слово <code>foreach</code> — синоним <code>for</code>. C-подобный цикл нужен редко, так как есть удобный перебор списков.</p>
+
+<h3>Встроенные операторы и функции</h3>
+<p>Perl поставляет широкий набор встроенных функций: <code>print</code>, <code>sort</code>, <code>reverse</code> и др. Полный список — в начале <code>perlfunc</code>; справку по функции даёт <code>perldoc -f имя</code>.</p>
+<table class="cookbook-table">
+<tr><th>Категория</th><th>Операторы</th></tr>
+<tr><td>Арифметика</td><td><code>+ - * / **</code></td></tr>
+<tr><td>Числовое сравнение</td><td><code>== != &lt; &gt; &lt;= &gt;=</code></td></tr>
+<tr><td>Строковое сравнение</td><td><code>eq ne lt gt le ge</code></td></tr>
+<tr><td>Булева логика</td><td><code>&amp;&amp; || !</code> (и слова <code>and or not</code>)</td></tr>
+<tr><td>Прочее</td><td><code>= . x \ .. ++ --</code>, определённое ИЛИ <code>//</code>, тернарный <code>?:</code></td></tr>
+</table>
+<p>Почему сравнения разделены на числовые и строковые? Потому что у Perl нет строгих типов переменных, и ему нужно знать, сортировать численно (99 &lt; 100) или по алфавиту (100 раньше 99).</p>
+<p>Операторы можно комбинировать с <code>=</code>:</p>
+<pre><code>$x += 1;        # $x = $x + 1
+$x -= 1;        # $x = $x - 1
+$x .= "\n";     # $x = $x . "\n"</code></pre>
+<p>Оператор <code>//</code> («defined-or») похож на <code>||</code>, но возвращает второй операнд только если первый <code>undef</code>. Тернарный <code>?:</code> — встроенный if-then-else, возвращающий значение:</p>
+<pre><code>my $response = $shouty ? 'YES' : 'yes';</code></pre>
+
+<h3>Файлы и ввод-вывод</h3>
+<p>Файл открывают функцией <code>open()</code> (подробно — в <code>perlfunc</code> и <code>perlopentut</code>):</p>
+<pre><code>open(my $in,  "&lt;",  "input.txt")  or die "Can't open input.txt: $!";
+open(my $out, "&gt;",  "output.txt") or die "Can't open output.txt: $!";
+open(my $log, "&gt;&gt;", "my.log")     or die "Can't open my.log: $!";</code></pre>
+<p>Чтение из дескриптора — оператором <code>&lt;&gt;</code> («ромб», он же <code>readline</code>). В скалярном контексте читается одна строка, в списковом — весь файл:</p>
+<pre><code>my $line  = &lt;$in&gt;;
+my @lines = &lt;$in&gt;;</code></pre>
+<p>Чтение всего файла сразу называется «slurping»; это может съесть память. Обычно текст обрабатывают построчно:</p>
+<pre><code>while (my $line = &lt;$in&gt;) {
+    print "Just read in this line: $line";
+}</code></pre>
+<p>Пустой ромб <code>&lt;&gt;</code> читает из файлов, переданных в командной строке, или из <code>STDIN</code>. «Двойной ромб» <code>&lt;&lt;&gt;&gt;</code> безопаснее: обычный ромб на <code>ARGV</code> допускает устаревшее поведение, когда аргументы могут запускать программы.</p>
+<pre><code>perl -E'while (&lt;&gt;) { print }' 'yes|'   # ой, запустилась программа!
+perl -E'while (&lt;&lt;&gt;&gt;) { print }' 'yes|' # файл не найден
+perl -E'while (&lt;&lt;&gt;&gt;) { print }' foo.txt bar.txt</code></pre>
+<p>Если <code>&lt;&gt;</code> не содержит ровно одну скалярную переменную или голое слово-дескриптор, он может быть <code>glob</code>. Чтобы избежать неоднозначности, пишите функцию <code>readline</code> явно:</p>
+<pre><code>my @txt_files = &lt;*.txt&gt;;           # glob, не readline
+my @lines = readline $handles{in}; # без неверной трактовки</code></pre>
+<p><code>print()</code> может принимать первым аргументом дескриптор:</p>
+<pre><code>print STDERR "This is your final warning.\n";
+print $out $record;
+print $log $logmessage;</code></pre>
+<p>По завершении дескрипторы следует закрывать <code>close()</code> (хотя открытые в лексических переменных Perl закроет сам при выходе из области видимости):</p>
+<pre><code>close $in or die "$in: $!";</code></pre>
+
+<h3>Регулярные выражения</h3>
+<p>Простое совпадение:</p>
+<pre><code>if (m/foo/)      { ... }  # истинно, если $_ содержит "foo"
+if ($x =~ /foo/) { ... }  # истинно, если $x содержит "foo"</code></pre>
+<p>Оператор <code>//</code> — сокращение для <code>m//</code>. По умолчанию работает с <code>$_</code>, либо привязывается к переменной оператором <code>=~</code>.</p>
+<p>Простая замена:</p>
+<pre><code>s/foo/bar/;               # заменить foo на bar в $_
+$x =~ s/foo/bar/;         # заменить foo на bar в $x
+$x =~ s/foo/bar/g;        # заменить ВСЕ вхождения в $x</code></pre>
+<p>Шпаргалка по метасимволам:</p>
+<pre><code>.        любой одиночный символ
+\s       пробельный символ (пробел, таб, перевод строки, ...)
+\S       непробельный символ
+\d       цифра (0-9)
+\D       не цифра
+\w       словесный символ (a-z, A-Z, 0-9, _)
+\W       не словесный символ
+[aeiou]  один символ из набора
+[^aeiou] один символ вне набора
+(foo|bar|baz)  любая из альтернатив
+^        начало строки
+$        конец строки</code></pre>
+<p>Здесь <code>$</code> не означает знак доллара. Символы <code>. \ [ ] ( ) ^</code> — «метасимволы», они совпадают не с самими собой. Чтобы они совпали буквально, их «экранируют» обратной косой чертой: <code>\$</code> совпадает со знаком доллара, <code>\\</code> — с обратной косой чертой. Последовательность вроде <code>\s</code> называется «escape-последовательностью».</p>
+<p>Квантификаторы задают количество:</p>
+<pre><code>*        ноль или более
++        один или более
+?        ноль или один
+{3}      ровно 3
+{3,6}    от 3 до 6
+{3,}     3 или более</code></pre>
+<pre><code>/^\d+/          строка начинается с одной или более цифр
+/^$/            пустая строка
+/(\d\s){3}/     три цифры, каждая с пробелом после (напр. "3 4 5 ")
+/^(a.)+/        каждая нечётная буква — 'a' (напр. "abacadaf")</code></pre>
+<p>Круглые скобки не только группируют, но и «захватывают» части совпадения в <code>$1</code>, <code>$2</code> и т.д.:</p>
+<pre><code>if ($email =~ /([^@]+)@(.+)/) {
+    print "Username is $1\n";
+    print "Hostname is $2\n";
+}</code></pre>
+
+<h3>Написание подпрограмм</h3>
+<pre><code>sub logger {
+    my $logmessage = shift;
+    open my $logfile, "&gt;&gt;", "my.log" or die "Could not open my.log: $!";
+    print $logfile $logmessage;
+}
+
+logger("We have a logger subroutine!");</code></pre>
+<p>Аргументы подпрограммы доступны в специальном массиве <code>@_</code>. Аргумент <code>shift</code> по умолчанию — это <code>@_</code>, поэтому <code>my $logmessage = shift;</code> снимает первый аргумент. Можно и так:</p>
+<pre><code>my ($logmessage, $priority) = @_;       # обычно
+my $logmessage = $_[0];                 # редко и некрасиво</code></pre>
+<p>С возможностью «сигнатур» (в бандле <code>use v5.36</code> и выше) распаковка аргументов входит в объявление:</p>
+<pre><code>sub logger ($logmessage, $priority = 1) { ... }</code></pre>
+<p>Подпрограммы могут возвращать значения:</p>
+<pre><code>sub square ($num) {
+    my $result = $num * $num;
+    return $result;
+}
+
+$sq = square(8);</code></pre>
+
+<h3>ООП в Perl</h3>
+<p>Объектно-ориентированный Perl относительно прост и реализуется через ссылки, которые «знают», какого они типа, на основе концепции пакетов Perl. Подробности — в <code>perlootut</code> и <code>perlobj</code>. Начинающий программист чаще всего использует ООП при работе со сторонними модулями.</p>
+
+<h3>Использование модулей Perl</h3>
+<p>Модули избавляют от изобретения колеса; их можно скачать с CPAN. Многие популярные модули входят в поставку Perl. Чтобы узнать, как установить модуль, читайте <code>perlmodinstall</code>; чтобы научиться пользоваться конкретным модулем — <code>perldoc Module::Name</code>. Обычно пишут <code>use Module::Name</code>, что даёт доступ к экспортируемым функциям или ОО-интерфейсу.</p>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Первый скрипт: приветствие и вычисления</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $name  = "Мир";
+my $answer = 42;
+
+print "Привет, $name!\n";
+print "Квадрат $answer равен ", $answer * $answer, "\n";
+</code></pre>
+
+<h3>Пример 2. Массивы и хеши вместе</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my @animals = ("camel", "llama", "owl");
+my %fruit_color = (apple =&gt; "red", banana =&gt; "yellow");
+
+print "Животных: ", scalar(@animals), "\n";
+print "Первое животное: $animals[0]\n";
+print "Цвет яблока: $fruit_color{apple}\n";
+
+for my $animal (sort @animals) {
+    print "  - $animal\n";
+}
+</code></pre>
+
+<h3>Пример 3. Чтение файла построчно</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $file = "input.txt";
+open my $in, "&lt;", $file or die "Не могу открыть $file: $!";
+
+my $line_no = 0;
+while (my $line = &lt;$in&gt;) {
+    $line_no++;
+    chomp $line;
+    print "$line_no: $line\n";
+}
+close $in or die "Ошибка закрытия: $!";
+</code></pre>
+
+<h3>Пример 4. Регулярное выражение: разбор e-mail</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $email = "ivan.petrov@example.com";
+if ($email =~ /([^@]+)@(.+)/) {
+    print "Пользователь: $1\n";
+    print "Домен:       $2\n";
+} else {
+    print "Это не похоже на e-mail\n";
+}
+</code></pre>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Объявить переменную в блоке</td><td><code>my $x = 1;</code></td></tr>
+<tr><td>Создать массив</td><td><code>my @a = (1, 2, 3);</code></td></tr>
+<tr><td>Создать хеш</td><td><code>my %h = (key =&gt; "value");</code></td></tr>
+<tr><td>Узнать число элементов массива</td><td><code>scalar(@a)</code> или <code>@a</code> в скалярном контексте</td></tr>
+<tr><td>Пройти по массиву</td><td><code>for my $x (@a) { ... }</code></td></tr>
+<tr><td>Открыть файл на чтение</td><td><code>open my $fh, "&lt;", $file or die $!;</code></td></tr>
+<tr><td>Проверить совпадение с шаблоном</td><td><code>if ($s =~ /шаблон/) { ... }</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong>Всегда включайте <code>use strict; use warnings;</code>.</strong> Без <code>strict</code> опечатка в имени переменной молча создаст новую переменную; без <code>warnings</code> вы не увидите предупреждений о <code>undef</code>.</li>
+<li><strong>Сигил определяет тип, а не «переменную».</strong> <code>$x</code>, <code>@x</code> и <code>%x</code> — три независимые переменные. Это законно, но может запутать.</li>
+<li><strong>Один элемент массива — это скаляр.</strong> Пишите <code>$arr[0]</code>, а не <code>@arr[0]</code>: скобки <code>[]</code> — это индексация массива, а сигнал <code>$</code> — потому что значение одно.</li>
+<li><strong>Двойные и одинарные кавычки не эквивалентны.</strong> Только двойные интерполируют <code>$var</code> и <code>\n</code>. В одинарных <code>\n</code> — это буквально обратная косая и <code>n</code>.</li>
+<li><strong>Скалярный контекст даёт число элементов.</strong> <code>@array</code> в скалярном контексте — количество, а не «последний индекс». Последний индекс — <code>$#array</code>.</li>
+<li><strong><code>exists</code> и <code>defined</code> — разные вещи.</strong> Ключ хеша может существовать со значением <code>undef</code>.</li>
+<li><strong>Опасность пустого ромба.</strong> <code>&lt;&gt;</code> на <code>@ARGV</code> в старом поведении мог запускать программы. Используйте <code>&lt;&lt;&gt;&gt;</code> или явный <code>readline</code>.</li>
+<li><strong><code>undef</code> в строке/числе.</strong> Под <code>warnings</code> это даёт «Use of uninitialized value». Проверяйте через <code>defined</code>.</li>
+<li><strong>Область видимости <code>my</code>.</strong> Переменная живёт до конца объемлющего блока; вне блока её «нет», и <code>strict</code> это поймает.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 1.1. Приветствие по имени</h3>
+<p><strong>Условие:</strong> Запросите у пользователя имя (через <code>&lt;STDIN&gt;</code>) и выведите «Привет, ИМЯ!», убрав перевод строки.</p>
+<p><strong>Подсказка:</strong> Используйте <code>chomp</code> и интерполяцию в двойных кавычках.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+print "Как вас зовут? ";
+my $name = &lt;STDIN&gt;;
+chomp $name;
+print "Привет, $name!\n";</code></pre>
+<p>Файл: <code>solutions/ch01_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 1.2. Сумма массива</h3>
+<p><strong>Условие:</strong> Дан массив чисел <code>@nums = (3, 8, 15, 4)</code>. Найдите и напечатайте их сумму.</p>
+<p><strong>Подсказка:</strong> Можно циклом <code>for</code> или функцией <code>sum</code> из <code>List::Util</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+my @nums = (3, 8, 15, 4);
+my $sum = 0;
+$sum += $_ for @nums;
+print "Сумма: $sum\n";</code></pre>
+<p>Файл: <code>solutions/ch01_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 1.3. Подсчёт слов в хеше</h3>
+<p><strong>Условие:</strong> Дана строка <code>"яблоко банан яблоко груша банан яблоко"</code>. Посчитайте, сколько раз встречается каждое слово, и выведите результат.</p>
+<p><strong>Подсказка:</strong> <code>split</code> по пробелам, затем увеличивайте <code>$count{$word}++</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+my $text = "яблоко банан яблоко груша банан яблоко";
+my %count;
+$count{$_}++ for split /\s+/, $text;
+for my $word (sort keys %count) {
+    print "$word: $count{$word}\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch01_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 1.4. Фильтр чётных чисел</h3>
+<p><strong>Условие:</strong> Из массива <code>(1..20)</code> выведите только чётные числа.</p>
+<p><strong>Подсказка:</strong> Оператор <code>grep</code> и проверка <code>$_ % 2 == 0</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+my @even = grep { $_ % 2 == 0 } 1 .. 20;
+print join(", ", @even), "\n";</code></pre>
+<p>Файл: <code>solutions/ch01_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 1.5. Проверка e-mail</h3>
+<p><strong>Условие:</strong> Проверьте, содержит ли строка <code>$s</code> хотя бы одну «собаку» и точку после неё.</p>
+<p><strong>Подсказка:</strong> Регулярное выражение с <code>@</code> и <code>\.</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+my $s = "user@example.com";
+if ($s =~ /\@.+\..+/) {
+    print "Похоже на e-mail\n";
+} else {
+    print "Не e-mail\n";
+}</code></pre>
+<p>Файл: <code>solutions/ch01_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Статистика текста»</h2>
+<p><strong>Задание:</strong> Напишите скрипт <code>text_stats.pl</code>, который читает текстовый файл (имя передаётся аргументом командной строки) и печатает:</p>
+<ul>
+<li>число строк;</li>
+<li>число слов;</li>
+<li>число символов;</li>
+<li>три самых частых слова.</li>
+</ul>
+<p><strong>Подсказки:</strong> используйте <code>@ARGV</code>, <code>open</code>, <code>split /\s+/</code>, хеш-счётчик и <code>sort</code> по значению. Обработайте ошибку открытия файла через <code>die</code>. Не забудьте <code>use strict; use warnings;</code>.</p>
+<p><strong>Критерии:</strong> скрипт запускается без ошибок, корректно сообщает об отсутствии файла, печатает осмысленную статистику.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Напишите скрипт, который переводит температуру из Цельсия в Фаренгейт для значений от −40 до 100 с шагом 10.</li>
+<li>Создайте хеш «страна → столица» из 5 пар и выведите его в алфавитном порядке ключей.</li>
+<li>Прочитайте файл и выведите только строки, содержащие заданное слово (слово — аргумент командной строки).</li>
+<li>Реализуйте подпрограмму <code>max(@list)</code>, возвращающую наибольшее число.</li>
+<li>Разбейте строку «фамилия, имя, отчество» регулярным выражением и выведите «Имя Фамилия».</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>

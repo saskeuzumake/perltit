@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Глава 13. Стиль и типичные ловушки</title>
+<link rel="stylesheet" href="style.css">
+<script src="book.js" defer></script>
+</head>
+<body>
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+
+<h1 id="ch13">Глава 13. Стиль и типичные ловушки</h1>
+
+<section class="summary">
+<h2>Выжимка</h2>
+<p>Perl даёт много способов сделать одно и то же. Стиль — это не украшение, а инструмент снижения стоимости поддержки. Главные правила просты: всегда <code>use strict; use warnings;</code> (или <code>use v5.36;</code>), понятные имена, отступ в 4 пробела, пробелы вокруг операторов, скобки при сомнении, осмысленные сообщения об ошибках с <code>$!</code>.</p>
+<p>Вторая половина главы — ловушки для тех, кто пришёл из awk, C/C++, JavaScript, sed и shell. Perl внешне похож на многие языки, но семантика другая: <code>$1</code> — это захват, а не поле; <code>^</code> — XOR, а не степень; <code>=~</code> — привязка регулярного выражения, а не присваивание; <code>&lt;FH&gt;</code> — операция чтения, а не имя дескриптора.</p>
+<p>Большинство «странностей» Perl объясняются контекстом (скалярный/списочный), динамической областью видимости <code>local</code> и тем, что многие встроенные функции ведут себя по-разному в зависимости от аргументов. Понимание этих трёх тем снимает 80% ошибок новичка.</p>
+</section>
+
+<section class="translation">
+<h2>Подробный перевод</h2>
+
+<h3>Главное правило</h3>
+<p>Самое важное — использовать <code>strict</code> и <code>warnings</code> во всём коде или точно знать, почему нет. Их можно явно отключать для отдельных участков через <code>no warnings</code> или <code>no strict</code>, причём точечно — только нужные категории. Флаги <code>-w</code> и <code>$^W</code> для этого не подходят: они влияют и на чужой код, включая модули из ядра и CPAN.</p>
+<p>Краткий способ включить всё сразу — запросить версию 5.36 или выше:</p>
+<pre><code>use v5.36;   # включает strict, warnings и набор возможностей</code></pre>
+<p>В более старом коде пишут явно:</p>
+<pre><code>use strict;
+use warnings;</code></pre>
+
+<h3>Раскладка кода</h3>
+<p>Ларри Уолл строго настаивает только на одном: закрывающая фигурная скобка многострочного блока должна стоять на уровне ключевого слова, открывшего конструкцию. Остальные предпочтения мягче:</p>
+<ul>
+<li>отступ в 4 пробела;</li>
+<li>открывающая скобка — на той же строке, что ключевое слово, если возможно;</li>
+<li>пробел перед открывающей скобкой многострочного блока;</li>
+<li>однострочный блок можно писать в одну строку, включая скобки;</li>
+<li>пробела перед точкой с запятой нет;</li>
+<li>в «коротком» однострочном блоке точку с запятой можно опустить;</li>
+<li>пробелы вокруг большинства операторов;</li>
+<li>пробелы вокруг «сложного» индекса внутри квадратных скобок;</li>
+<li>пустые строки между смысловыми кусками;</li>
+<li><code>else</code> — на новой строке, не «приклеенным» к закрывающей скобке;</li>
+<li>без пробела между именем функции и открывающей круглой скобкой;</li>
+<li>пробел после каждой запятой;</li>
+<li>длинные строки переносят после оператора (кроме <code>and</code> и <code>or</code>);</li>
+<li>пробел после последней закрывающей скобки на строке;</li>
+<li>соответствующие элементы выравнивают по вертикали;</li>
+<li>лишнюю пунктуацию опускают, пока ясность не страдает.</li>
+</ul>
+
+<h3>Читаемость важнее краткости</h3>
+<p>То, что вы <em>можете</em> сделать что-то определённым способом, не значит, что <em>должны</em>. Выбирайте самый читаемый вариант. Например:</p>
+<pre><code>open(my $fh, '&lt;', $foo) || die "Can't open $foo: $!";</code></pre>
+<p>лучше, чем</p>
+<pre><code>die "Can't open $foo: $!" unless open(my $fh, '&lt;', $foo);</code></pre>
+<p>Потому что во втором варианте главное действие спрятано в модификаторе. Но:</p>
+<pre><code>print "Starting analysis\n" if $verbose;</code></pre>
+<p>лучше, чем</p>
+<pre><code>$verbose &amp;&amp; print "Starting analysis\n";</code></pre>
+<p>Потому что главное здесь — печать, а не факт наличия флага.</p>
+<p>Если оператор позволяет опустить аргументы по умолчанию, это не значит, что их нужно опускать. Значения по умолчанию существуют для ленивых однострочников. Для читаемости лучше указать аргумент явно.</p>
+<p>То же со скобками: не злоупотребляйте их отсутствием. Запись</p>
+<pre><code>return print reverse sort num values %array;
+return print(reverse(sort num (values(%array))));</code></pre>
+<p>показывает, насколько неоднозначным может быть код. При сомнении ставьте скобки — хотя бы для того, чтобы следующий программист не искал клавишу <code>%</code> в редакторе.</p>
+
+<h3>Циклы, метки, <code>grep</code> и <code>map</code></h3>
+<p>Не изобретайте сложных условий выхода из цикла в начале или конце, если Perl даёт <code>last</code> для выхода из середины. Просто выровняйте строку, чтобы это было заметно:</p>
+<pre><code>LINE:
+for (;;) {
+    statements;
+  last LINE if $foo;
+    next LINE if /^#/;
+    statements;
+}</code></pre>
+<p>Не бойтесь меток циклов: они повышают читаемость и позволяют выходить сразу из нескольких уровней.</p>
+<p>Не используйте <code>grep()</code>, <code>map()</code> и обратные кавычки в пустом контексте, когда результат выбрасывается. У них есть возвращаемое значение — используйте его. Если результат не нужен, берите <code>foreach()</code> или <code>system()</code>.</p>
+
+<h3>Имена и документирование</h3>
+<ul>
+<li>Выбирайте мнемонические имена. Если вы не помните, что означает имя, — это проблема.</li>
+<li>В длинных идентификаторах разделяйте слова подчёркиванием: <code>$var_names_like_this</code> читается легче, чем <code>$VarNamesLikeThis</code>, особенно для неносителей английского.</li>
+<li>Имена пакетов — исключение: модули-прагмы пишут строчными (<code>strict</code>, <code>integer</code>), обычные модули начинаются с заглавной и используют CamelCase, обычно без подчёркиваний из-за ограничений файловых систем.</li>
+<li>Регистр может подсказывать область видимости: <code>$ALL_CAPS</code> — константы, <code>$Some_Caps</code> — глобальные/пакетные, <code>$no_caps</code> — лексические.</li>
+<li>Ведущее подчёркивание — сигнал «не использовать вне пакета».</li>
+<li>Для сложных регулярных выражений используйте <code>/x</code> или <code>/xx</code> и пробелы; не берите <code>/</code> разделителем, если внутри много слэшей.</li>
+<li>Для проверки возврата системных вызовов пишите сообщения в <code>STDERR</code>, указывайте программу, вызов, аргументы и системное сообщение <code>$!</code>.</li>
+<li>Используйте here-doc вместо серии <code>print</code>.</li>
+<li>Выравнивайте однотипные конструкции по вертикали.</li>
+<li>Документируйте код и используйте POD единообразно: <code>C&lt;...&gt;</code> для кода, <code>B&lt;...&gt;</code> для команд, <code>F&lt;...&gt;</code> или <code>C&lt;...&gt;</code> для имён файлов.</li>
+<li>Будьте последовательны. Будьте доброжелательны.</li>
+</ul>
+
+<h3>Ловушки для пришедших из awk</h3>
+<p>Программа на Perl выполняется один раз, а не по разу на каждую входную строку; неявный цикл дают ключи <code>-n</code> и <code>-p</code>. Точка с запятой обязательна после простых операторов; перевод строки не является разделителем операторов. Фигурные скобки обязательны у <code>if</code> и <code>while</code>. Переменные начинаются с <code>$</code>, <code>@</code> или <code>%</code>. Индексы массивов — с нуля. Нужно решать, индексируется массив числом или строкой, и выбирать <code>==</code> или <code>eq</code>.</p>
+<p>Прочитанная строка не разбивается на поля автоматически — это делается через <code>split</code>, у которого другие аргументы. Текущая строка обычно в <code>$_</code>, а не в <code>$0</code>; <code>$0</code> — имя программы. <code>$1</code> — не поле, а подстрока, захваченная последним совпадением. <code>print</code> не добавляет разделители полей и записей, если не задать <code>$,</code> и <code>$\</code>.</p>
+<table class="cookbook-table">
+<tr><th>awk</th><th>Perl</th></tr>
+<tr><td><code>ARGC</code></td><td><code>scalar @ARGV</code></td></tr>
+<tr><td><code>ARGV[0]</code></td><td><code>$0</code></td></tr>
+<tr><td><code>FILENAME</code></td><td><code>$ARGV</code></td></tr>
+<tr><td><code>NR</code></td><td><code>$.</code></td></tr>
+<tr><td><code>OFS</code></td><td><code>$,</code></td></tr>
+<tr><td><code>ORS</code></td><td><code>$\</code></td></tr>
+<tr><td><code>RS</code></td><td><code>$/</code></td></tr>
+<tr><td><code>SUBSEP</code></td><td><code>$;</code></td></tr>
+</table>
+<p><code>$/</code> можно задать только строкой, не регулярным выражением. При сомнениях прогоните awk-код через <code>a2p</code> и посмотрите результат.</p>
+
+<h3>Ловушки для пришедших из C/C++</h3>
+<ul>
+<li>Фигурные скобки обязательны у <code>if</code> и <code>while</code>.</li>
+<li>Пишется <code>elsif</code>, а не <code>else if</code>.</li>
+<li><code>break</code> и <code>continue</code> из C — это <code>last</code> и <code>next</code>; в <code>do { } while</code> они не работают.</li>
+<li><code>switch</code> заменяют <code>given</code>/<code>when</code> (с 5.10) или, в современном коде, <code>if</code>/<code>elsif</code> и таблицы переходов.</li>
+<li>Комментарии начинаются с <code>#</code>, а не с <code>/*</code> или <code>//</code>: Perl может принять их за деление, незакрытое регулярное выражение или оператор defined-or.</li>
+<li>Взять адрес нельзя; аналог — обратный слэш, создающий ссылку.</li>
+<li><code>ARGV</code> пишется заглавными; <code>$ARGV[0]</code> — это C-шный <code>argv[1]</code>, а <code>argv[0]</code> попадает в <code>$0</code>.</li>
+<li>Системные вызовы вроде <code>link</code>, <code>unlink</code>, <code>rename</code> возвращают ненулевое значение при успехе, а не 0. <code>system()</code> — наоборот, 0 при успехе.</li>
+<li>Обработчики сигналов используют имена, а не номера; список имён даёт <code>kill -l</code>.</li>
+</ul>
+
+<h3>Ловушки для пришедших из JavaScript</h3>
+<p>В Perl другое отношение к строкам и числам: <code>+</code> всегда складывает числа, <code>.</code> соединяет строки, а <code>==</code> сравнивает численно, <code>eq</code> — строково. <code>undefined</code> — это <code>undef</code>; проверка <code>defined</code> отличается от проверки истинности, потому что <code>0</code> и <code>""</code> тоже ложны. Массивы и хеши — разные типы; <code>{}</code> — это блок или хеш-литерал в зависимости от контекста, а не «объект». Замыкания есть, но переменные по умолчанию не копируются: <code>my</code> создаёт лексическую переменную, <code>local</code> временно подменяет глобальную.</p>
+
+<h3>Ловушки для пришедших из sed и shell</h3>
+<p>В sed замена <code>s///</code> и адресация строк выглядят знакомо, но Perl-регулярные выражения мощнее и по-другому обрабатывают жадность, группы и модификаторы. В shell переменные подставляются без кавычек иначе: в Perl <code>"$x"</code> интерполирует, а <code>'$x'</code> — нет. Конвейеры и перенаправления — это не синтаксис языка, а <code>open</code> с режимом <code>|</code> или <code>system</code>. Коды возврата проверяют через <code>$?</code>, а не через <code>$?</code> оболочки напрямую.</p>
+
+<h3>Собственно ловушки Perl</h3>
+<ul>
+<li>Многие операции ведут себя по-разному в списочном и скалярном контексте.</li>
+<li>Избегайте bareword, особенно строчных: по виду не отличить функцию от строки. Заключайте строки в кавычки, а вызовы — в скобки.</li>
+<li>По виду не отличить унарные встроенные функции (<code>chop</code>, <code>chdir</code>) от списочных (<code>print</code>, <code>unlink</code>). Пользовательские подпрограммы без прототипа — всегда списочные операторы.</li>
+<li>Некоторые функции по умолчанию работают с <code>$_</code> или <code>@ARGV</code>, а другие, от которых этого ждут, — нет.</li>
+<li><code>&lt;FH&gt;</code> — не имя дескриптора, а операция чтения. Данные попадают в <code>$_</code> только если чтение — единственное условие <code>while</code>.</li>
+<li>Не путайте <code>=</code> и <code>=~</code>: <code>$x = /foo/</code> присваивает результат сопоставления, <code>$x =~ /foo/</code> проверяет <code>$x</code>.</li>
+<li><code>do {}</code> — не настоящий цикл; <code>last</code>/<code>next</code> в нём не работают.</li>
+<li>Используйте <code>my()</code> для локальных переменных везде, где можно. <code>local()</code> даёт локальное значение глобальной переменной и открывает побочные эффекты динамической области видимости.</li>
+<li>Если локализовать экспортированную переменную модуля, её экспортированное значение не изменится: локальное имя станет алиасом нового значения, а внешнее имя останется алиасом исходного.</li>
+</ul>
+</section>
+
+<section class="cookbook">
+<h2>Cookbook: рабочие примеры</h2>
+
+<h3>Пример 1. Плохо и хорошо</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+
+# Плохо: главное действие спрятано, нет проверки ошибки
+# open FH, $file;
+# while (&lt;FH&gt;) { print; }
+
+# Хорошо: явные переменные, проверка, понятный контекст
+my $file = "data.txt";
+open(my $fh, "&lt;", $file) or die "Не могу открыть $file: $!";
+
+while (defined(my $line = &lt;$fh&gt;)) {
+    chomp $line;
+    print "$line\n" if length $line;
+}
+close($fh) or die "Не могу закрыть $file: $!";</code></pre>
+
+<h3>Пример 2. Контекст — источник неожиданностей</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my @list = (1, 2, 3, 4);
+
+my $count = @list;          # 4 — количество элементов
+my $last  = $list[-1];      # 4 — последний элемент
+my @copy  = @list;          # копия массива
+my $str   = "@list";        # "1 2 3 4" — интерполяция
+
+print "count=$count last=$last str=$str\n";
+
+# reverse в скалярном контексте переворачивает строки, в списочном — список
+my $r1 = reverse @list;     # "4321"
+my @r2 = reverse @list;     # (4, 3, 2, 1)
+print "scalar reverse: $r1\n";
+print "list reverse: @r2\n";</code></pre>
+
+<h3>Пример 3. <code>local</code> против <code>my</code></h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+our $x = "глобальная";
+
+sub show_my {
+    my $x = "лексическая";
+    print "внутри my: $x\n";
+}
+sub show_local {
+    local $x = "локальная копия";
+    print "внутри local: $x\n";
+}
+
+show_my();
+print "после my: $x\n";
+show_local();
+print "после local: $x\n";</code></pre>
+
+<h3>Пример 4. Числа и строки</h3>
+<pre><code>#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+binmode STDOUT, ":encoding(UTF-8)";
+
+my @values = ("10", "9", "10abc", "abc");
+
+for my $v (@values) {
+    my $num = $v == 10 ? "== 10" : "!= 10";
+    my $str = $v eq "10" ? "eq 10" : "ne 10";
+    print "$v: $num, $str\n";
+}</code></pre>
+<p>Обратите внимание: <code>"10abc" == 10</code> истинно, потому что Perl берёт числовой префикс, а <code>"abc" == 0</code> тоже истинно. Для проверки формата нужны регулярные выражения.</p>
+
+<table class="cookbook-table">
+<tr><th>Что нужно сделать</th><th>Как сделать</th></tr>
+<tr><td>Включить проверки</td><td><code>use strict; use warnings;</code></td></tr>
+<tr><td>Сравнить числа</td><td><code>$a == $b</code></td></tr>
+<tr><td>Сравнить строки</td><td><code>$a eq $b</code></td></tr>
+<tr><td>Проверить, что значение определено</td><td><code>defined $x</code></td></tr>
+<tr><td>Прочитать строку</td><td><code>while (defined(my $l = &lt;$fh&gt;))</code></td></tr>
+<tr><td>Локальная переменная</td><td><code>my $x</code></td></tr>
+<tr><td>Временно изменить глобальную</td><td><code>local $x</code></td></tr>
+<tr><td>Сообщить об ошибке</td><td><code>die "текст: $!"</code></td></tr>
+<tr><td>Проверить возврат системы</td><td><code>or die ...</code></td></tr>
+</table>
+</section>
+
+<section class="nuances">
+<h2>Нюансы и подводные камни</h2>
+<ul>
+<li><strong><code>use strict</code> не делает код безопасным.</strong> Он ловит опечатки в именах, но не логические ошибки.</li>
+<li><strong><code>warnings</code> — не шум.</strong> Не отключайте категорию целиком, разберитесь, почему предупреждение возникает.</li>
+<li><strong><code>-w</code> глобален.</strong> Он влияет на модули, которые вы не писали; используйте лексическую прагму <code>warnings</code>.</li>
+<li><strong><code>||</code> и <code>or</code> различаются приоритетом.</strong> <code>open ... || die</code> может связать <code>die</code> не с тем операндом; с <code>open</code> надёжнее <code>or</code>.</li>
+<li><strong><code>and</code>/<code>or</code> — для управления потоком, <code>&amp;&amp;</code>/<code>||</code> — для значений.</strong> Смешивание в одном выражении — источник ошибок.</li>
+<li><strong>Модификатор <code>if</code> не заменяет блок.</strong> Если в ветке несколько операторов, нужен явный блок.</li>
+<li><strong>Списочный контекст может съесть память.</strong> <code>my @lines = &lt;$fh&gt;</code> читает весь файл; для больших файлов — построчно.</li>
+<li><strong>Строка <code>"0"</code> ложна.</strong> Проверяйте <code>defined</code>, если ноль — допустимое значение.</li>
+<li><strong><code>local</code> не создаёт приватную переменную.</strong> Он меняет глобальную на время блока; вложенные вызовы видят новое значение.</li>
+<li><strong>Экспортированные переменные и <code>local</code>.</strong> Локализация алиаса не меняет то, что видят другие пакеты.</li>
+<li><strong><code>do {}</code> — не цикл.</strong> <code>last</code>, <code>next</code>, <code>redo</code> внутри не работают как в цикле.</li>
+<li><strong>Стиль — не догма.</strong> Если правило мешает читаемости в конкретном месте, отступите осознанно и объясните почему.</li>
+</ul>
+</section>
+
+<section class="tasks">
+<h2>Задачи</h2>
+
+<div class="task-block">
+<h3>Задача 13.1. Привести код в порядок</h3>
+<p><strong>Условие:</strong> Дан фрагмент. Исправьте стиль, добавьте <code>strict</code>/<code>warnings</code>, проверку ошибок и понятные имена.</p>
+<pre><code>open FH,$f;while(&lt;FH&gt;){print if /foo/}</code></pre>
+<p><strong>Подсказка:</strong> Трёхаргументный <code>open</code>, <code>my $fh</code>, <code>while (defined(my $line = &lt;$fh&gt;))</code>, <code>or die</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my $file = "input.txt";
+open(my $fh, "&lt;", $file) or die "Не могу открыть $file: $!";
+
+while (defined(my $line = &lt;$fh&gt;)) {
+    print $line if $line =~ /foo/;
+}
+close($fh) or die "Не могу закрыть $file: $!";</code></pre>
+<p>Файл: <code>solutions/ch13_task1.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 13.2. Числа или строки</h3>
+<p><strong>Условие:</strong> Напишите функцию <code>compare($a, $b)</code>, которая печатает результат числового и строкового сравнения. Объясните, почему <code>"10" == "10.0"</code> истинно, а <code>"10" eq "10.0"</code> ложно.</p>
+<p><strong>Подсказка:</strong> <code>==</code>, <code>eq</code>, приведение к числу.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub compare {
+    my ($a, $b) = @_;
+    my $num = $a == $b ? "равны" : "не равны";
+    my $str = $a eq $b ? "равны" : "не равны";
+    print "числа: $num; строки: $str\n";
+}
+
+compare("10", "10.0");   # числа: равны; строки: не равны
+compare("10", "10");     # числа: равны; строки: равны</code></pre>
+<p><code>==</code> превращает оба операнда в числа, поэтому <code>10</code> и <code>10.0</code> совпадают. <code>eq</code> сравнивает символы, и строки различаются.</p>
+<p>Файл: <code>solutions/ch13_task2.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 13.3. Ловушка <code>while (&lt;FH&gt;)</code></h3>
+<p><strong>Условие:</strong> Объясните и исправьте код, который пропускает строку с содержимым <code>0</code>.</p>
+<pre><code>while (my $line = &lt;$fh&gt;) {
+    print "Строка: $line";
+}</code></pre>
+<p><strong>Подсказка:</strong> Строка <code>"0\n"</code> ложна; используйте <code>defined</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+while (defined(my $line = &lt;$fh&gt;)) {
+    print "Строка: $line";
+}</code></pre>
+<p><code>defined</code> проверяет только «есть ли значение», не превращая <code>"0"</code> в ложь.</p>
+<p>Файл: <code>solutions/ch13_task3.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 13.4. <code>=</code> или <code>=~</code></h3>
+<p><strong>Условие:</strong> Дан код <code>my $ok = /error/;</code>. Что он делает и как исправить, если нужно проверить строку <code>$log</code>?</p>
+<p><strong>Подсказка:</strong> <code>=~</code> — привязка, <code>=</code> — присваивание.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+my $log = "line: error 42";
+my $ok = $log =~ /error/;
+print $ok ? "ошибка найдена\n" : "ошибок нет\n";</code></pre>
+<p>Исходный код ищет совпадение в <code>$_</code>, а результат присваивает <code>$ok</code>. Если нужно проверить <code>$log</code>, обязательна привязка <code>=~</code>.</p>
+<p>Файл: <code>solutions/ch13_task4.pl</code></p>
+</details>
+</div>
+
+<div class="task-block">
+<h3>Задача 13.5. Безопасная локализация</h3>
+<p><strong>Условие:</strong> Напишите функцию, которая временно меняет <code>$/</code> на <code>undef</code>, читает весь файл и гарантирует восстановление значения даже при ошибке.</p>
+<p><strong>Подсказка:</strong> <code>local $/;</code> внутри блока; <code>local</code> восстанавливает значение при выходе, в том числе при <code>die</code>.</p>
+<details><summary>Решение</summary>
+<pre><code>use strict;
+use warnings;
+
+sub slurp {
+    my ($file) = @_;
+    open(my $fh, "&lt;", $file) or die "Не могу открыть $file: $!";
+    my $content;
+    {
+        local $/;              # локально: undef — читать всё
+        $content = &lt;$fh&gt;;
+    }
+    close($fh) or die "Не могу закрыть $file: $!";
+    return $content;
+}
+
+print length(slurp($0)), " байт\n";</code></pre>
+<p>Файл: <code>solutions/ch13_task5.pl</code></p>
+</details>
+</div>
+</section>
+
+<section class="project">
+<h2>Мини-проект: «Ревизор стиля»</h2>
+<p><strong>Задание:</strong> Напишите скрипт <code>style_check.pl</code>, который принимает список <code>.pl</code>-файлов и проверяет:</p>
+<ul>
+<li>есть ли <code>use strict</code> и <code>use warnings</code> (или <code>use v5.36</code>);</li>
+<li>нет ли табов в отступах;</li>
+<li>нет ли строк длиннее 100 символов;</li>
+<li>нет ли <code>open</code> с двумя аргументами (эвристика: <code>open</code> и одна запятая до <code>;</code>);</li>
+<li>нет ли <code>|| die</code> после <code>open</code>.</li>
+</ul>
+<p>Выведите отчёт по файлам и общий счёт проблем. Код должен быть аккуратным, с <code>strict</code>/<code>warnings</code> и понятными сообщениями.</p>
+<p><strong>Подсказки:</strong> чтение файла построчно, <code>$.</code>, регулярные выражения, <code>grep</code> в скалярном контексте, хеш счётчиков, <code>printf "%s:%d: %s\n"</code>.</p>
+<p><strong>Критерии:</strong> ложные срабатывания допустимы, но отчёт должен быть полезным; скрипт не падает на нечитаемом файле; итоговая сводка корректна.</p>
+</section>
+
+<section class="extra-tasks">
+<h2>Дополнительные задачи</h2>
+<ol>
+<li>Перепишите пример с <code>$verbose &amp;&amp; print</code> в читаемую форму и объясните разницу в акцентах.</li>
+<li>Продемонстрируйте разницу между <code>my $x = local $y</code> и <code>local $y = $x</code> (если это вообще корректно).</li>
+<li>Найдите в своём коде три места, где <code>local</code> можно заменить на <code>my</code>, и сделайте это.</li>
+<li>Сравните поведение <code>reverse</code> в скалярном и списочном контексте на массиве и строке.</li>
+<li>Напишите короткий чек-лист code review для Perl-проекта на 10 пунктов, опираясь на <code>perlstyle</code>.</li>
+</ol>
+</section>
+
+<nav class="chapter-nav"><a href="index.html">← Оглавление</a></nav>
+</body>
+</html>
